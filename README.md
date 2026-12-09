@@ -1,0 +1,131 @@
+# RIFTBOUND — Co-op Action Trap-Defense Game for Roblox (Luau)
+
+[![Roblox Studio](https://img.shields.io/badge/Engine-Roblox%20Studio-00A2FF?style=for-the-badge&logo=roblox)](https://create.roblox.com/)
+[![Language](https://img.shields.io/badge/Language-Luau%20(Strict)-2B5B84?style=for-the-badge)](https://luau-lang.org/)
+[![Players](https://img.shields.io/badge/Co--op-1--4%20Players-529B5C?style=for-the-badge)](#features)
+[![Tests](https://img.shields.io/badge/Integration%20Tests-24%2F24%20Passing-brightgreen?style=for-the-badge)](docs/RED_BLUE_AUDIT.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-F5C658?style=for-the-badge)](LICENSE)
+
+> **RIFTBOUND** is an original **1–4 player co-op third-person action & trap-defense game** built in **Roblox Studio (Luau)** — combining fast-paced third-person melee/ranged/arcane combat, 15 surface-snapped traps (Floor, Wall, Ceiling, Utility), elemental trap combos, flow-field BFS pathfinding, 5 dark-fantasy campaign maps, Endless Mode with extraction votes, 26 achievements, and a server-authoritative anti-exploit architecture.
+>
+> *Juego cooperativo de defensa con trampas y combate en tercera persona (1–4 jugadores) construido en Roblox Studio con Luau modular, servidor autoritativo, 5 mapas, 8 armas, 15 trampas, 8 arquetipos de enemigos, combos elementales y modo infinito.*
+
+---
+
+## Visual Showcase (Captured Live in Roblox Studio)
+
+| Lobby Sanctuary & Social Hooks | Combat HUD & Over-the-Shoulder View | The Gate Corridor & Portal | Rift Core Monument |
+| :---: | :---: | :---: | :---: |
+| ![Riftbound Lobby](assets/screenshots/lobby.jpg) | ![Riftbound Combat HUD](assets/screenshots/combat_hud.jpg) | ![The Gate Corridor](assets/screenshots/the_gate_corridor.jpg) | ![The Gate Core](assets/screenshots/the_gate_core.jpg) |
+
+---
+
+## Core Features
+
+### 5 Original Dark-Fantasy Campaign Maps
+| # | Map | Waves | Tactical Identity |
+| :-: | :--- | :-: | :--- |
+| 1 | **THE GATE** | 6 | Monumental single-lane chokepoint — learn combat, traps & elemental combos |
+| 2 | **BROKEN BRIDGE** | 8 | Dual flanks & abyssal side pits — lethal knockback & launcher opportunities |
+| 3 | **IRON FOUNDRY** | 10 | Crossing bridges over molten lava channels + forged machinery |
+| 4 | **HOLLOW CATACOMBS** | 10 | Tight crypt intersections — Wall & Ceiling trap paradise |
+| 5 | **THE LAST BASTION** | 12 | Three converging fronts, elevated catwalks & the **Rift Warden Boss** |
+
+### 8 Distinct Weapons (Equip 2)
+- **Melee:** *Runic Sword* (3-hit combo + 360° sweep), *Forge Hammer* (heavy cleave + glacial shatter + seismic slam), *Bastion Spear* (long-range line pierce + charged thrust)
+- **Ranged:** *Watcher Bow* (precision + piercing arrow), *Repeating Crossbow* (12-bolt clip + animated reload + triple burst), *Scrap Shotgun* (6-pellet spread + knockback + reload)
+- **Arcane:** *Ash Fire Staff* (explosive orb + 5s burning zone + tar ignition), *Voltaic Gauntlet* (chain lightning + Wet overload + storm pulse)
+
+### 15 Surface-Aware Traps (Equip 5, 3 Upgrade Tiers Each)
+- **Floor (5):** Iron Spikes, Tar Pit, Ember Grate, Frost Tile, Flip Launcher
+- **Wall (4):** Arrow Wall, Flame Jet, Hydraulic Pusher, Ricochet Sawblades
+- **Ceiling (3):** Reaper Pendulum, Stone Crusher, Shock Coil (targets flyers!)
+- **Utility (3):** Runic Barricade (instant BFS path check — **never blocks the last route**), Arcane Decoy, Amp Totem (+25%/+40%/+55% aura)
+
+### Elemental Combos & Dynamic Combat Hooks
+- **Tar + Fire** → *Tar Ignite* AoE blast + temporary tar recovery
+- **Freeze + Hammer / Crusher** → *Glacial Shatter* massive bonus burst
+- **Wet (post-thaw) + Electric** → *Electric Overload* extended chain lightning
+- **Launcher / Pusher + Pit / Lava** → *Lethal Displacement* instant kill + bonus attribution
+- **Rift Killstreaks (`x3 / x5 / x8 / x12`)** → bonus match gold + dynamic announcer banners
+- **Mid-Wave Rift Supply Chests** → dropped by Brutes & Bosses for team gold, heal & 8s Runic Frenzy speed boost
+- **Social & Retention Hooks** → Daily Login Streak (`+80+` coins), **+25% Co-op Squad Coin Bonus**, and one-click Roblox Friend Invite (`SocialService:PromptGameInvite`)
+
+### 8 Articulated Enemy Archetypes + Boss Mechanics
+- Grunt, Runner, Armored (physical resist, weak to electric/fire), Saboteur (targets barricades/decoys), Shaman (heals & hastes allies), Brute (knockback-resistant), Flyer (bypasses floor traps), and **Rift Warden Boss** (3 telegraphed attacks + post-slam vulnerability window).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["StarterPlayerScripts/Riftbound<br/>ClientMain + 6 Controllers<br/>(UI, Camera, Combat, Build, VFX, Audio)"]
+    Remotes["ReplicatedStorage/Riftbound<br/>Remotes + 8 Configs + TrapGrid"]
+    Server["ServerScriptService/Riftbound<br/>Main + 13 Authoritative Services"]
+    Nav["NavigationService<br/>Grid Flow-Field BFS"]
+    Data["PlayerDataService<br/>DataStore + Safe Local Fallback"]
+
+    Client <-->|Rate-Limited & Validated| Remotes
+    Remotes <--> Server
+    Server --> Nav
+    Server --> Data
+```
+
+### Repository Structure
+```text
+Riftbound/
+├── Riftbound.rbxlx                  # Complete playable Roblox Studio place file
+├── src/
+│   ├── ReplicatedStorage/Riftbound/ # 8 Config modules + Shared TrapGrid
+│   ├── ServerScriptService/Riftbound/ # Main + 13 server-authoritative services
+│   └── StarterPlayerScripts/Riftbound/ # ClientMain + 6 client controllers
+├── assets/screenshots/              # Live Studio captures
+├── docs/
+│   ├── IMPLEMENTATION_STATUS.md     # Verified status report
+│   └── RED_BLUE_AUDIT.md            # Security, dynamism, visual & retention audit
+└── LICENSE
+```
+
+---
+
+## Controls
+
+| Action | PC (Keyboard & Mouse) | Gamepad | Touch |
+| :--- | :--- | :--- | :--- |
+| Move / Sprint / Jump | `WASD` / `Shift` / `Space` | Left Stick / `A` | Virtual Thumbstick |
+| Dash (Server-Validated) | `Ctrl` or `C` | `B` | `DASH` Button |
+| Primary / Secondary Attack | `LMB` / `RMB` | `R2` / `L2` | `ATACAR` / `HAB` |
+| Swap Weapon / Reload | `Q` / `R` | `Y` / `X` | Weapon HUD Buttons |
+| Select Trap Slot | `1` – `5` | HUD | Trap Hotbar |
+| Rotate / Place / Cancel Trap | `R` / `LMB` / `RMB` or `Esc` | `X` / `R2` / `L2` | HUD |
+| Inspect / Upgrade / Sell Trap | `F` | — | HUD |
+| Ready Up (Skip Prep) | `G` | — | `LISTO` Button |
+| Co-op Pings (Danger / Help) | `Z` / `X` | — | `PELIGRO` / `AYUDA` |
+
+---
+
+## Quick Start (Roblox Studio)
+
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/diegodella1/riftbound-roblox.git
+   ```
+2. Open `Riftbound.rbxlx` in **Roblox Studio**.
+3. Press **Play (F5)** — the game boots directly into the Lobby Sanctuary with an automatic in-memory profile fallback (no DataStore setup required for local testing).
+
+---
+
+## Security & Quality Verification
+
+Read the full **[Red Team / Blue Team & Game Feel Audit](docs/RED_BLUE_AUDIT.md)** covering:
+- Loadout-enforced server trap placement & NaN/Inf payload sanitization
+- Atomic purchase/refund & idempotent reward ledger (zero double-grants)
+- O(1) Flow-Field enemy steering & BFS anti-blockade barricade validation
+- 24/24 automated Server integration tests passing with zero Console errors
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

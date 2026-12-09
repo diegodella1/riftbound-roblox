@@ -1,0 +1,687 @@
+--!strict
+-- Riftbound: Match State Machine, Party Selection, Endless Extraction Vote & Results
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local GameConfig = require(ReplicatedStorage.Riftbound.Config.GameConfig)
+local MapsConfig = require(ReplicatedStorage.Riftbound.Config.MapsConfig)
+local WeaponsConfig = require(ReplicatedStorage.Riftbound.Config.WeaponsConfig)
+
+local PlayerDataService = require(script.Parent.PlayerDataService)
+local ProgressionService = require(script.Parent.ProgressionService)
+local AchievementService = require(script.Parent.AchievementService)
+local EconomyService = require(script.Parent.EconomyService)
+local MapService = require(script.Parent.MapService)
+local StatusEffectService = require(script.Parent.StatusEffectService)
+local TrapService = require(script.Parent.TrapService)
+local EnemyService = require(script.Parent.EnemyService)
+local CombatService = require(script.Parent.CombatService)
+local WaveService = require(script.Parent.WaveService)
+
+local MatchService = {}
+
+local StateSync: RemoteEvent
+local CombatFX: RemoteEvent
+
+local matchState = GameConfig.STATES.Lobby
+local selectedMapId = "TheGate"
+local selectedDifficulty = "Normal"
+local selectedEndless = false
+
+local matchId = ""
+local currentWave = 0
+local totalWaves = 6
+local coreHp = 20
+local maxCoreHp = 20
+local phaseEndsAt = 0
+local maxGroupSizeInMatch = 1
+local securedEndlessCoins: { [number]: number } = {}
+local readyPlayers: { [number]: boolean } = {}
+local extractVotes: { [number]: boolean } = {} -- true = extract, false = continue
+local matchStatsByPlayer: { [number]: { Kills: number, TrapKills: number, Combos: number } } = {}
+local killStreaks: { [number]: { Count: number, LastKill: number } } = {}
+local loopToken = 0
+
+local function getHostUserId(): number?
+	local list = Players:GetPlayers()
+	if #list > 0 then
+		return list[1].UserId
+	end
+	return nil
+end
+
+function MatchService.Init()
+	StateSync = ReplicatedStorage.Riftbound.Remotes:WaitForChild("StateSync") :: RemoteEvent
+	CombatFX = ReplicatedStorage.Riftbound.Remotes:WaitForChild("CombatFX") :: RemoteEvent
+
+	TrapService.IsWaveActive = function(): boolean
+		return matchState == GameConfig.STATES.WaveActive
+	end
+
+	TrapService.IsBuildAllowed = function(): boolean
+		return matchState == GameConfig.STATES.Preparation
+			or matchState == GameConfig.STATES.WaveActive
+			or matchState == GameConfig.STATES.Intermission
+	end
+
+	CombatService.IsCombatAllowed = function(): boolean
+		return matchState == GameConfig.STATES.Preparation
+			or matchState == GameConfig.STATES.WaveActive
+			or matchState == GameConfig.STATES.Intermission
+	end
+
+	-- Gentle real-time Rift Core crystal levitation & rotation
+	task.spawn(function()
+		local angle = 0
+		while true do
+			local dt = task.wait(1 / 20)
+			angle += dt * 1.1
+			local coreModel = MapService.GetCoreModel()
+			if coreModel and coreModel.PrimaryPart then
+				local p = coreModel.PrimaryPart
+				local basePos = p:GetAttribute("BasePos")
+				if not basePos then
+					basePos = p.Position
+					p:SetAttribute("BasePos", basePos)
+				end
+				local bob = math.sin(angle * 2.0) * 0.55
+				p.CFrame = CFrame.new((basePos :: Vector3) + Vector3.new(0, bob, 0)) * CFrame.Angles(0, angle, 0)
+			end
+		end
+	end)
+
+	EnemyService.OnCoreReached = function(dmg: number, enemyName: string)
+		if matchState ~= GameConfig.STATES.WaveActive then
+			return
+		end
+		coreHp = math.max(0, coreHp - dmg)
+		CombatFX:FireAllClients("CoreHit", { Damage = dmg, CoreHp = coreHp, MaxCoreHp = maxCoreHp, EnemyName = enemyName })
+		MatchService.BroadcastState()
+		if coreHp <= 0 then
+			MatchService._EndMatch(false, "El Nucleo fue destruido")
+		end
+	end
+
+	EnemyService.OnEnemyKilled = function(enemy: any, killerUserId: number?, sourceType: string)
+		if killerUserId then
+			local st = matchStatsByPlayer[killerUserId]
+			if not st then
+				st = { Kills = 0, TrapKills = 0, Combos = 0 }
+				matchStatsByPlayer[killerUserId] = st
+			end
+			st.Kills += 1
+			if sourceType == "TrapFloor" or sourceType == "TrapWall" or sourceType == "TrapCeiling" then
+				st.TrapKills += 1
+			end
+
+			-- Dynamic Rift Killstreak Hook (bonus gold + announcer banner!)
+			local now = os.clock()
+			local ks = killStreaks[killerUserId]
+			if not ks or (now - ks.LastKill) > 5.5 then
+				ks = { Count = 1, LastKill = now }
+				killStreaks[killerUserId] = ks
+			else
+				ks.Count += 1
+				ks.LastKill = now
+			end
+			if ks.Count == 3 or ks.Count == 5 or ks.Count == 8 or ks.Count == 12 then
+				local bonusGold = ks.Count * 12
+				EconomyService.AddGold(killerUserId, bonusGold)
+				local label = if ks.Count >= 12 then "DIOS DE LA GRIETA! x12"
+					elseif ks.Count >= 8 then "IMPARABLE! x8"
+					elseif ks.Count >= 5 then "MASACRE RUNICA! x5"
+					else "RACHA DE COMBATE! x3"
+				CombatFX:FireAllClients("ComboTrigger", {
+					ComboId = "Killstreak",
+					DisplayName = label .. " (+" .. tostring(bonusGold) .. "g)",
+					Position = enemy.Root and enemy.Root.Position or Vector3.zero,
+					Color = Color3.fromRGB(255, 205, 75),
+				})
+			end
+		end
+
+		-- Spawn a Co-op Rift Supply Chest when a Brute or Boss is defeated!
+		if enemy and (enemy.TypeId == "Brute" or enemy.TypeId == "Boss") and enemy.Root then
+			MatchService._SpawnSupplyChest(enemy.Root.Position)
+		end
+	end
+
+	CombatService.OnAllPlayersDowned = function()
+		if matchState == GameConfig.STATES.WaveActive then
+			MatchService._EndMatch(false, "Todo el equipo cayo en combate")
+		end
+	end
+end
+
+function MatchService._SpawnSupplyChest(pos: Vector3)
+	local mapFolder = workspace:FindFirstChild("RiftboundMap")
+	if not mapFolder then return end
+	local chest = Instance.new("Part")
+	chest.Name = "RiftSupplyChest"
+	chest.Size = Vector3.new(2.6, 2.0, 2.2)
+	chest.Color = Color3.fromRGB(245, 195, 72)
+	chest.Material = Enum.Material.Metal
+	chest.Anchored = true
+	chest.CanCollide = false
+	chest.CFrame = CFrame.new(pos.X, 1.4, pos.Z)
+	chest.Parent = mapFolder
+
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(255, 215, 95)
+	glow.Brightness = 2.4
+	glow.Range = 22
+	glow.Parent = chest
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.new(0, 150, 0, 28)
+	bb.StudsOffset = Vector3.new(0, 3, 0)
+	bb.AlwaysOnTop = true
+	bb.Parent = chest
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 0.25
+	lbl.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextColor3 = Color3.fromRGB(255, 215, 95)
+	lbl.TextScaled = true
+	lbl.Text = "COFRE DE GRIETA (+120g)"
+	lbl.Parent = bb
+
+	local claimed = false
+	task.spawn(function()
+		local expires = os.clock() + 25
+		while not claimed and chest.Parent and os.clock() < expires do
+			for _, pl in ipairs(Players:GetPlayers()) do
+				local hrp = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if hrp and (hrp.Position - chest.Position).Magnitude <= 5.5 then
+					claimed = true
+					for _, ally in ipairs(Players:GetPlayers()) do
+						EconomyService.AddGold(ally.UserId, 120)
+						local hum = ally.Character and ally.Character:FindFirstChildOfClass("Humanoid")
+						if hum and hum.Health > 0 then
+							hum.Health = math.min(hum.MaxHealth, hum.Health + 45)
+							hum.WalkSpeed = GameConfig.PLAYER.WalkSpeed + 4
+							task.delay(8, function()
+								if hum and hum.Parent and not ally:GetAttribute("IsDowned") then
+									hum.WalkSpeed = GameConfig.PLAYER.WalkSpeed
+								end
+							end)
+						end
+					end
+					CombatFX:FireAllClients("ComboTrigger", {
+						ComboId = "SupplyChest",
+						DisplayName = "COFRE DE GRIETA! +120 ORO & FRENESI!",
+						Position = chest.Position,
+						Color = Color3.fromRGB(255, 215, 95),
+					})
+					chest:Destroy()
+					break
+				end
+			end
+			task.wait(0.2)
+		end
+		if chest and chest.Parent then
+			chest:Destroy()
+		end
+	end)
+end
+
+function MatchService.GetState(): string
+	return matchState
+end
+
+function MatchService.GetSnapshot(): { [string]: any }
+	local party = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		table.insert(party, {
+			UserId = p.UserId,
+			Name = p.Name,
+			Ready = readyPlayers[p.UserId] == true,
+			Hp = if hum then math.floor(hum.Health) else 0,
+			MaxHp = if hum then math.floor(hum.MaxHealth) else GameConfig.PLAYER.MaxHealth,
+			IsDowned = p:GetAttribute("IsDowned") == true,
+			IsSpectating = p:GetAttribute("IsSpectating") == true,
+			Gold = EconomyService.GetGold(p.UserId),
+		})
+	end
+
+	local nextWaveNum = if matchState == GameConfig.STATES.WaveActive then currentWave else (currentWave + 1)
+	local preview = if matchState ~= GameConfig.STATES.Lobby
+		then WaveService.GetWavePreview(selectedMapId, math.max(1, nextWaveNum), selectedEndless)
+		else {}
+
+	return {
+		State = matchState,
+		MapId = selectedMapId,
+		Difficulty = selectedDifficulty,
+		IsEndless = selectedEndless,
+		HostUserId = getHostUserId(),
+		Wave = currentWave,
+		TotalWaves = if selectedEndless then 0 else totalWaves,
+		CoreHp = coreHp,
+		MaxCoreHp = maxCoreHp,
+		EnemiesRemaining = EnemyService.GetAliveCount() + WaveService.GetPendingCount(),
+		TimeRemaining = math.max(0, math.ceil(phaseEndsAt - os.clock())),
+		NextWavePreview = preview,
+		Party = party,
+		PersistenceValidated = PlayerDataService.IsPersistenceValidated(),
+	}
+end
+
+function MatchService.BroadcastState()
+	if StateSync then
+		StateSync:FireAllClients("MatchState", MatchService.GetSnapshot())
+	end
+end
+
+function MatchService.SelectMap(player: Player, mapId: string): (boolean, string)
+	if matchState ~= GameConfig.STATES.Lobby then
+		return false, "Solo en el Lobby"
+	end
+	if player.UserId ~= getHostUserId() then
+		return false, "Solo el anfitrion puede elegir mapa"
+	end
+	if not MapsConfig.Items[mapId] then
+		return false, "Mapa invalido"
+	end
+	if not ProgressionService.IsMapUnlocked(player.UserId, mapId) then
+		return false, "Debes completar el mapa anterior primero"
+	end
+	selectedMapId = mapId
+	MatchService.BroadcastState()
+	return true, "Mapa seleccionado: " .. MapsConfig.Items[mapId].Name
+end
+
+function MatchService.SelectDifficulty(player: Player, diff: string): (boolean, string)
+	if matchState ~= GameConfig.STATES.Lobby then
+		return false, "Solo en el Lobby"
+	end
+	if player.UserId ~= getHostUserId() then
+		return false, "Solo el anfitrion puede cambiar dificultad"
+	end
+	if not GameConfig.DIFFICULTIES[diff] then
+		return false, "Dificultad invalida"
+	end
+	selectedDifficulty = diff
+	MatchService.BroadcastState()
+	return true, "Dificultad: " .. GameConfig.DIFFICULTIES[diff].Name
+end
+
+function MatchService.SelectMode(player: Player, isEndless: boolean): (boolean, string)
+	if matchState ~= GameConfig.STATES.Lobby then
+		return false, "Solo en el Lobby"
+	end
+	if player.UserId ~= getHostUserId() then
+		return false, "Solo el anfitrion puede cambiar el modo"
+	end
+	if isEndless then
+		-- All party members must have unlocked Endless!
+		local missing: { string } = {}
+		for _, p in ipairs(Players:GetPlayers()) do
+			local prof = PlayerDataService.GetProfile(p.UserId)
+			if not prof or not prof.EndlessUnlocked then
+				table.insert(missing, p.Name)
+			end
+		end
+		if #missing > 0 then
+			return false, "Modo Infinito bloqueado. Faltan completar campana: " .. table.concat(missing, ", ")
+		end
+	end
+	selectedEndless = isEndless
+	MatchService.BroadcastState()
+	return true, if isEndless then "Modo Infinito activado" else "Modo Campana activado"
+end
+
+function MatchService.ToggleReady(player: Player)
+	readyPlayers[player.UserId] = not (readyPlayers[player.UserId] == true)
+	MatchService.BroadcastState()
+
+	-- If in Preparation or Intermission and all players ready -> skip timer!
+	if matchState == GameConfig.STATES.Preparation or matchState == GameConfig.STATES.Intermission then
+		local allReady = true
+		for _, p in ipairs(Players:GetPlayers()) do
+			if not readyPlayers[p.UserId] then
+				allReady = false
+				break
+			end
+		end
+		if allReady and #Players:GetPlayers() > 0 then
+			phaseEndsAt = math.min(phaseEndsAt, os.clock() + GameConfig.TIMINGS.AllReadyCountdown)
+			MatchService.BroadcastState()
+		end
+	end
+end
+
+function MatchService.VoteExtract(player: Player, wantsExtract: boolean)
+	if matchState ~= GameConfig.STATES.ExtractVote then
+		return
+	end
+	extractVotes[player.UserId] = wantsExtract
+	StateSync:FireAllClients("ExtractVoteUpdate", extractVotes)
+end
+
+local function teleportPlayersToMatch()
+	for i, p in ipairs(Players:GetPlayers()) do
+		local char = p.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.MaxHealth = GameConfig.PLAYER.MaxHealth
+			hum.Health = GameConfig.PLAYER.MaxHealth
+			hum.WalkSpeed = GameConfig.PLAYER.WalkSpeed
+		end
+		if hrp then
+			hrp.CFrame = CFrame.new(MapService.GetPlayerMatchSpawn(i))
+		end
+	end
+end
+
+local function teleportPlayersToLobby()
+	local lobbySpawn = MapService.GetLobbySpawn()
+	for i, p in ipairs(Players:GetPlayers()) do
+		local char = p.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.MaxHealth = GameConfig.PLAYER.MaxHealth
+			hum.Health = GameConfig.PLAYER.MaxHealth
+			hum.WalkSpeed = GameConfig.PLAYER.WalkSpeed
+		end
+		if hrp then
+			hrp.CFrame = CFrame.new(lobbySpawn + Vector3.new((i - 1) * 4 - 4, 0, 0))
+		end
+	end
+end
+
+function MatchService.StartMatch(requester: Player): (boolean, string)
+	if matchState ~= GameConfig.STATES.Lobby and matchState ~= GameConfig.STATES.Results then
+		return false, "Partida ya en curso"
+	end
+	if selectedEndless then
+		local ok, msg = MatchService.SelectMode(requester, true)
+		if not ok then
+			return false, msg
+		end
+	end
+
+	loopToken += 1
+	local myToken = loopToken
+	matchState = GameConfig.STATES.Loading
+	MatchService.BroadcastState()
+
+	-- Clean previous run completely
+	WaveService.StopAll()
+	EnemyService.ClearAll()
+	TrapService.ClearAll()
+	StatusEffectService.ClearAll()
+
+	local mapDef = MapsConfig.Items[selectedMapId] or MapsConfig.Items.TheGate
+	MapService.LoadMap(mapDef.Id)
+
+	local diffCfg = GameConfig.DIFFICULTIES[selectedDifficulty] or GameConfig.DIFFICULTIES.Normal
+	matchId = string.format("%s_%d_%d", mapDef.Id, os.time(), math.random(1000, 9999))
+	currentWave = 0
+	totalWaves = mapDef.WaveCount
+	maxCoreHp = diffCfg.CoreHp
+	coreHp = maxCoreHp
+	maxGroupSizeInMatch = math.max(1, #Players:GetPlayers())
+	securedEndlessCoins = {}
+	matchStatsByPlayer = {}
+	readyPlayers = {}
+
+	EconomyService.ResetForMatch(selectedDifficulty)
+	CombatService.ResetForMatch()
+	teleportPlayersToMatch()
+
+	-- Start main match state loop
+	task.spawn(function()
+		MatchService._RunMatchLoop(myToken)
+	end)
+
+	return true, "Iniciando " .. mapDef.Name
+end
+
+function MatchService._RunMatchLoop(myToken: number)
+	-- 1. Initial Preparation
+	matchState = GameConfig.STATES.Preparation
+	readyPlayers = {}
+	phaseEndsAt = os.clock() + GameConfig.TIMINGS.InitialPrepSeconds
+	MatchService.BroadcastState()
+
+	while myToken == loopToken and os.clock() < phaseEndsAt do
+		task.wait(0.5)
+		MatchService.BroadcastState()
+	end
+	if myToken ~= loopToken then return end
+
+	-- 2. Wave Loop
+	while myToken == loopToken do
+		currentWave += 1
+		readyPlayers = {}
+		matchState = GameConfig.STATES.WaveActive
+		WaveService.StartWave(selectedMapId, currentWave, selectedDifficulty, selectedEndless)
+		MatchService.BroadcastState()
+
+		-- Wait until all pending enemies spawned and all alive enemies are cleared
+		while myToken == loopToken and matchState == GameConfig.STATES.WaveActive do
+			task.wait(0.5)
+			MatchService.BroadcastState()
+			if WaveService.IsWaveFinished() then
+				break
+			end
+		end
+		if myToken ~= loopToken or matchState ~= GameConfig.STATES.WaveActive then
+			return
+		end
+
+		-- Wave cleared!
+		EconomyService.AwardWaveClearBonus(currentWave)
+		CombatService.RespawnSpectators(MapService.GetPlayerMatchSpawn)
+
+		-- Endless milestone & extraction vote every 5 waves
+		if selectedEndless then
+			for _, p in ipairs(Players:GetPlayers()) do
+				ProgressionService.RecordEndlessWave(p.UserId, selectedMapId, selectedDifficulty, maxGroupSizeInMatch, currentWave)
+				AchievementService.SetProgress(p.UserId, "endless_20", currentWave)
+				AchievementService.SetProgress(p.UserId, "endless_40", currentWave)
+				AchievementService.SetProgress(p.UserId, "endless_60", currentWave)
+				AchievementService.SetProgress(p.UserId, "endless_100", currentWave)
+			end
+
+			if currentWave % GameConfig.ENDLESS.ExtractEveryNWaves == 0 then
+				-- Secure permanent milestone coins immediately (idempotent!)
+				for _, p in ipairs(Players:GetPlayers()) do
+					local txId = string.format("%s_endless_w%d_%d", matchId, currentWave, p.UserId)
+					if ProgressionService.AddCoins(p.UserId, GameConfig.ENDLESS.MilestoneCoinsPer5Waves, txId) then
+						securedEndlessCoins[p.UserId] = (securedEndlessCoins[p.UserId] or 0) + GameConfig.ENDLESS.MilestoneCoinsPer5Waves
+					end
+				end
+
+				-- Extraction vote (majority required to extract; tie/timeout = continue)
+				matchState = GameConfig.STATES.ExtractVote
+				extractVotes = {}
+				phaseEndsAt = os.clock() + GameConfig.TIMINGS.ExtractVoteSeconds
+				MatchService.BroadcastState()
+
+				while myToken == loopToken and os.clock() < phaseEndsAt do
+					task.wait(0.5)
+					MatchService.BroadcastState()
+					-- Early resolution if everyone voted
+					local activeCount = #Players:GetPlayers()
+					local votedCount = 0
+					for _, p in ipairs(Players:GetPlayers()) do
+						if extractVotes[p.UserId] ~= nil then votedCount += 1 end
+					end
+					if activeCount > 0 and votedCount >= activeCount then
+						break
+					end
+				end
+				if myToken ~= loopToken then return end
+
+				local yesVotes = 0
+				local totalVoters = #Players:GetPlayers()
+				for _, p in ipairs(Players:GetPlayers()) do
+					if extractVotes[p.UserId] == true then
+						yesVotes += 1
+					end
+				end
+				-- Strict majority (> 50%) required; a single player in coop or tie continues!
+				if totalVoters > 0 and yesVotes > (totalVoters / 2) then
+					MatchService._EndMatch(true, "Retirada estrategica en Oleada " .. tostring(currentWave))
+					return
+				end
+			end
+		else
+			-- Campaign victory check
+			if currentWave >= totalWaves then
+				MatchService._EndMatch(true, "Grieta sellada con exito!")
+				return
+			end
+		end
+
+		-- Intermission before next wave
+		matchState = GameConfig.STATES.Intermission
+		readyPlayers = {}
+		phaseEndsAt = os.clock() + GameConfig.TIMINGS.IntermissionSeconds
+		MatchService.BroadcastState()
+
+		while myToken == loopToken and os.clock() < phaseEndsAt do
+			task.wait(0.5)
+			MatchService.BroadcastState()
+		end
+	end
+end
+
+function MatchService._EndMatch(victory: boolean, reason: string)
+	loopToken += 1
+	WaveService.StopAll()
+	EnemyService.ClearAll()
+
+	matchState = if victory then GameConfig.STATES.Victory else GameConfig.STATES.Defeat
+	MatchService.BroadcastState()
+
+	local coreRatio = coreHp / math.max(1, maxCoreHp)
+	local resultsByPlayer: { [number]: any } = {}
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		local uid = p.UserId
+		local coinsEarned = securedEndlessCoins[uid] or 0
+		local stars = 0
+		local endlessNowUnlocked = false
+
+		if victory and not selectedEndless then
+			local c, st, endUnl = ProgressionService.RecordCampaignVictory(uid, selectedMapId, selectedDifficulty, coreRatio, matchId)
+			-- Co-op Squad Shareable Hook: +25% bonus coins when playing with 2+ players!
+			if maxGroupSizeInMatch >= 2 and c > 0 then
+				local coopBonus = math.floor(c * 0.25)
+				if ProgressionService.AddCoins(uid, coopBonus, matchId .. "_coop_" .. tostring(uid)) then
+					c += coopBonus
+				end
+			end
+			coinsEarned += c
+			stars = st
+			endlessNowUnlocked = endUnl
+
+			-- Campaign & Challenge Achievements
+			AchievementService.AddProgress(uid, "first_victory", 1)
+			if selectedDifficulty == "Hard" then AchievementService.AddProgress(uid, "hard_victor", 1) end
+			if selectedDifficulty == "Nightmare" then AchievementService.AddProgress(uid, "nightmare_victor", 1) end
+			local cState = CombatService.GetState(uid)
+			if cState and cState.DownCountInMatch == 0 then
+				AchievementService.AddProgress(uid, "no_downs_win", 1)
+			end
+			if not TrapService.WasBarricadeUsedInMatch() then
+				AchievementService.AddProgress(uid, "no_barricade_win", 1)
+			end
+			local prof = PlayerDataService.GetProfile(uid)
+			if prof then
+				for _, wid in ipairs(prof.EquippedWeapons) do
+					local wDef = WeaponsConfig.Items[wid]
+					if wDef then
+						if wDef.Family == "Melee" then AchievementService.AddProgress(uid, "melee_master", 1)
+						elseif wDef.Family == "Ranged" then AchievementService.AddProgress(uid, "ranged_master", 1)
+						elseif wDef.Family == "Arcane" then AchievementService.AddProgress(uid, "arcane_master", 1) end
+					end
+				end
+			end
+			AchievementService.EvaluateProfileMilestones(uid)
+		elseif not victory and not selectedEndless then
+			coinsEarned += ProgressionService.RecordDefeatReward(uid, selectedMapId, selectedDifficulty, currentWave, matchId)
+		end
+
+		local pStats = matchStatsByPlayer[uid] or { Kills = 0, TrapKills = 0, Combos = 0 }
+		resultsByPlayer[uid] = {
+			Victory = victory,
+			Reason = reason,
+			MapId = selectedMapId,
+			Difficulty = selectedDifficulty,
+			IsEndless = selectedEndless,
+			WaveReached = currentWave,
+			Stars = stars,
+			CoinsEarned = coinsEarned,
+			EndlessUnlocked = endlessNowUnlocked,
+			Kills = pStats.Kills,
+			TrapKills = pStats.TrapKills,
+			Profile = PlayerDataService.GetProfile(uid),
+		}
+		StateSync:FireClient(p, "MatchResults", resultsByPlayer[uid])
+	end
+
+	matchState = GameConfig.STATES.Results
+	MatchService.BroadcastState()
+end
+
+function MatchService.ReturnToLobby()
+	loopToken += 1
+	matchState = GameConfig.STATES.Returning
+	MatchService.BroadcastState()
+
+	WaveService.StopAll()
+	EnemyService.ClearAll()
+	TrapService.ClearAll()
+	StatusEffectService.ClearAll()
+	MapService.UnloadMap()
+
+	readyPlayers = {}
+	matchState = GameConfig.STATES.Lobby
+	teleportPlayersToLobby()
+	MatchService.BroadcastState()
+end
+
+function MatchService.OnPlayerAdded(player: Player)
+	if matchState ~= GameConfig.STATES.Lobby then
+		maxGroupSizeInMatch = math.max(maxGroupSizeInMatch, #Players:GetPlayers())
+		EconomyService.EnsurePlayer(player.UserId, selectedDifficulty)
+	end
+	player.CharacterAdded:Connect(function(char)
+		task.wait(0.1)
+		local hrp = char:WaitForChild("HumanoidRootPart", 5) :: BasePart?
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.MaxHealth = GameConfig.PLAYER.MaxHealth
+			hum.Health = GameConfig.PLAYER.MaxHealth
+			hum.WalkSpeed = GameConfig.PLAYER.WalkSpeed
+		end
+		if hrp then
+			if matchState == GameConfig.STATES.Lobby then
+				hrp.CFrame = CFrame.new(MapService.GetLobbySpawn())
+			else
+				hrp.CFrame = CFrame.new(MapService.GetPlayerMatchSpawn(1))
+			end
+		end
+	end)
+	MatchService.BroadcastState()
+end
+
+function MatchService.OnPlayerRemoving(player: Player)
+	readyPlayers[player.UserId] = nil
+	extractVotes[player.UserId] = nil
+	TrapService.RemovePlayerTraps(player.UserId)
+	CombatService.OnPlayerRemoving(player)
+	-- Note: Live enemy HP is intentionally NOT reset on disconnect!
+	MatchService.BroadcastState()
+end
+
+return MatchService
