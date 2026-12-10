@@ -50,6 +50,51 @@ local function attachWeaponVisual(weaponId: string)
 		return
 	end
 
+	-- Use real textured 3D MeshPart from ReplicatedStorage.Riftbound.Assets.Meshes when available!
+	local assets = ReplicatedStorage.Riftbound:FindFirstChild("Assets")
+	local meshes = assets and assets:FindFirstChild("Meshes")
+	local template = meshes and meshes:FindFirstChild(weaponId)
+	if template then
+		local clone = template:Clone()
+		clone.Name = "EquippedWeapon_" .. weaponId
+		local meshParts: { BasePart } = {}
+		for _, d in ipairs(clone:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.Anchored = false
+				d.CanCollide = false
+				d.Massless = true
+				table.insert(meshParts, d)
+			end
+		end
+		if clone:IsA("BasePart") then
+			clone.Anchored = false
+			clone.CanCollide = false
+			clone.Massless = true
+			table.insert(meshParts, clone)
+		end
+		local primary = meshParts[1]
+		if primary then
+			for i = 2, #meshParts do
+				local wc = Instance.new("WeldConstraint")
+				wc.Part0 = primary
+				wc.Part1 = meshParts[i]
+				wc.Parent = meshParts[i]
+			end
+			if clone:IsA("Model") then
+				clone.PrimaryPart = primary
+			end
+			clone.Parent = char
+			local weld = Instance.new("Weld")
+			weld.Part0 = hand
+			weld.Part1 = primary
+			weld.C0 = baseGripCF
+			weld.Parent = primary
+			weaponModel = clone :: Model
+			weaponWeld = weld
+			return
+		end
+	end
+
 	local m = Instance.new("Model")
 	m.Name = "EquippedWeapon_" .. weaponId
 	local iron = Color3.fromRGB(58, 60, 72)

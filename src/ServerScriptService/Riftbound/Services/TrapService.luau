@@ -78,6 +78,35 @@ local function makePart(parent: Instance, name: string, size: Vector3, cf: CFram
 	return p
 end
 
+local function tryCloneTrapMesh(meshName: string, parent: Instance, cf: CFrame, canCollide: boolean): BasePart?
+	local assets = ReplicatedStorage.Riftbound:FindFirstChild("Assets")
+	local meshes = assets and assets:FindFirstChild("Meshes")
+	local tpl = meshes and meshes:FindFirstChild(meshName)
+	if not tpl then return nil end
+	local clone = tpl:Clone()
+	local primary: BasePart? = nil
+	for _, d in ipairs(clone:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = canCollide
+			if not primary then primary = d end
+		end
+	end
+	if clone:IsA("BasePart") then
+		clone.Anchored = true
+		clone.CanCollide = canCollide
+		primary = clone
+	end
+	if clone:IsA("Model") and primary then
+		clone.PrimaryPart = primary
+		clone:PivotTo(cf)
+	elseif primary then
+		primary.CFrame = cf
+	end
+	clone.Parent = parent
+	return primary
+end
+
 local function buildTrapModel(def: any, baseCF: CFrame, ownerName: string): (Model, BasePart?)
 	local m = Instance.new("Model")
 	m.Name = "Trap_" .. def.Id
@@ -89,7 +118,8 @@ local function buildTrapModel(def: any, baseCF: CFrame, ownerName: string): (Mod
 		m.PrimaryPart = plate
 
 		if def.Id == "Spikes" then
-			animPart = makePart(m, "SpikeCluster", Vector3.new(4.2, 2.2, 4.2), baseCF * CFrame.new(0, -0.7, 0), def.AccentColor, Enum.Material.Metal, false)
+			animPart = tryCloneTrapMesh("Spikes", m, baseCF * CFrame.new(0, 0.2, 0), false)
+				or makePart(m, "SpikeCluster", Vector3.new(4.2, 2.2, 4.2), baseCF * CFrame.new(0, -0.7, 0), def.AccentColor, Enum.Material.Metal, false)
 		elseif def.Id == "Tar" then
 			animPart = makePart(m, "TarPool", Vector3.new(5.0, 0.22, 5.0), baseCF * CFrame.new(0, 0.36, 0), Color3.fromRGB(32, 24, 42), Enum.Material.SmoothPlastic, false)
 		elseif def.Id == "Embers" then
@@ -99,16 +129,25 @@ local function buildTrapModel(def: any, baseCF: CFrame, ownerName: string): (Mod
 		elseif def.Id == "Launcher" then
 			animPart = makePart(m, "FlipPlate", Vector3.new(4.8, 0.35, 4.8), baseCF * CFrame.new(0, 0.45, 0), def.AccentColor, Enum.Material.Metal, false)
 		elseif def.Id == "Barricade" then
-			local wall = makePart(m, "BarricadeWall", Vector3.new(5.5, 5.4, 2.4), baseCF * CFrame.new(0, 2.7, 0), def.AccentColor, Enum.Material.WoodPlanks, true)
-			makePart(m, "BarricadeIron", Vector3.new(5.6, 1.0, 2.6), baseCF * CFrame.new(0, 3.8, 0), iron, Enum.Material.Metal, false)
-			makePart(m, "BarricadeRune", Vector3.new(1.4, 1.4, 2.7), baseCF * CFrame.new(0, 2.5, 0), Color3.fromRGB(115, 220, 255), Enum.Material.Neon, false)
-			animPart = wall
+			animPart = tryCloneTrapMesh("Barricade", m, baseCF * CFrame.new(0, 2.0, 0), true)
+			if not animPart then
+				local wall = makePart(m, "BarricadeWall", Vector3.new(5.5, 5.4, 2.4), baseCF * CFrame.new(0, 2.7, 0), def.AccentColor, Enum.Material.WoodPlanks, true)
+				makePart(m, "BarricadeIron", Vector3.new(5.6, 1.0, 2.6), baseCF * CFrame.new(0, 3.8, 0), iron, Enum.Material.Metal, false)
+				makePart(m, "BarricadeRune", Vector3.new(1.4, 1.4, 2.7), baseCF * CFrame.new(0, 2.5, 0), Color3.fromRGB(115, 220, 255), Enum.Material.Neon, false)
+				animPart = wall
+			end
 		elseif def.Id == "Decoy" then
-			makePart(m, "DecoyStand", Vector3.new(2.2, 1.0, 2.2), baseCF * CFrame.new(0, 0.5, 0), iron, Enum.Material.Metal, false)
-			animPart = makePart(m, "DecoyCrystal", Vector3.new(1.8, 3.8, 1.8), baseCF * CFrame.new(0, 3.2, 0), def.AccentColor, Enum.Material.Neon, false)
+			animPart = tryCloneTrapMesh("Decoy", m, baseCF * CFrame.new(0, 2.4, 0), false)
+			if not animPart then
+				makePart(m, "DecoyStand", Vector3.new(2.2, 1.0, 2.2), baseCF * CFrame.new(0, 0.5, 0), iron, Enum.Material.Metal, false)
+				animPart = makePart(m, "DecoyCrystal", Vector3.new(1.8, 3.8, 1.8), baseCF * CFrame.new(0, 3.2, 0), def.AccentColor, Enum.Material.Neon, false)
+			end
 		elseif def.Id == "AmpTotem" then
-			makePart(m, "TotemBase", Vector3.new(2.4, 4.6, 2.4), baseCF * CFrame.new(0, 2.3, 0), iron, Enum.Material.Slate, false)
-			animPart = makePart(m, "TotemOrb", Vector3.new(1.8, 1.8, 1.8), baseCF * CFrame.new(0, 5.6, 0), def.AccentColor, Enum.Material.Neon, false)
+			animPart = tryCloneTrapMesh("AmpTotem", m, baseCF * CFrame.new(0, 2.7, 0), false)
+			if not animPart then
+				makePart(m, "TotemBase", Vector3.new(2.4, 4.6, 2.4), baseCF * CFrame.new(0, 2.3, 0), iron, Enum.Material.Slate, false)
+				animPart = makePart(m, "TotemOrb", Vector3.new(1.8, 1.8, 1.8), baseCF * CFrame.new(0, 5.6, 0), def.AccentColor, Enum.Material.Neon, false)
+			end
 		end
 	elseif def.Surface == "Wall" then
 		local mount = makePart(m, "WallMount", Vector3.new(4.6, 4.6, 0.7), baseCF, iron, Enum.Material.Metal, false)

@@ -14,9 +14,9 @@
 
 ## Visual Showcase (Captured Live in Roblox Studio)
 
-| Lobby Sanctuary & Social Hooks | Combat HUD & Over-the-Shoulder View | The Gate Corridor & Portal | Rift Core Monument |
+| Lobby Sanctuary & Social Hooks | Combat HUD & Over-the-Shoulder View | The Gate Corridor & Portal | 3D Textured Meshes Showcase |
 | :---: | :---: | :---: | :---: |
-| ![Riftbound Lobby](assets/screenshots/lobby.jpg) | ![Riftbound Combat HUD](assets/screenshots/combat_hud.jpg) | ![The Gate Corridor](assets/screenshots/the_gate_corridor.jpg) | ![The Gate Core](assets/screenshots/the_gate_core.jpg) |
+| ![Riftbound Lobby](assets/screenshots/lobby.jpg) | ![Riftbound Combat HUD](assets/screenshots/combat_hud.jpg) | ![The Gate Corridor](assets/screenshots/the_gate_corridor.jpg) | ![3D Textured Meshes](assets/screenshots/meshes_showcase.jpg) |
 
 ---
 
@@ -30,6 +30,9 @@
 | 3 | **IRON FOUNDRY** | 10 | Crossing bridges over molten lava channels + forged machinery |
 | 4 | **HOLLOW CATACOMBS** | 10 | Tight crypt intersections — Wall & Ceiling trap paradise |
 | 5 | **THE LAST BASTION** | 12 | Three converging fronts, elevated catwalks & the **Rift Warden Boss** |
+
+### 15 Custom Textured 3D Meshes (`ReplicatedStorage.Riftbound.Assets.Meshes`)
+- **All 8 Weapons** (`Sword`, `Bow`, `Hammer`, `Spear`, `Crossbow`, `ScrapShotgun`, `FireStaff`, `LightningGauntlet`), **4 Signature Traps** (`Spikes`, `Barricade`, `Decoy`, `AmpTotem`), and **3 World/Loot Props** (`RiftCoreCrystal`, `Brazier`, `SupplyChest`) use real sculpted & textured 3D `MeshPart` assets integrated directly into the place!
 
 ### 8 Distinct Weapons (Equip 2)
 - **Melee:** *Runic Sword* (3-hit combo + 360° sweep), *Forge Hammer* (heavy cleave + glacial shatter + seismic slam), *Bastion Spear* (long-range line pierce + charged thrust)

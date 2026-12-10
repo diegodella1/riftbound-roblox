@@ -229,15 +229,45 @@ end
 function MatchService._SpawnSupplyChest(pos: Vector3)
 	local mapFolder = workspace:FindFirstChild("RiftboundMap")
 	if not mapFolder then return end
-	local chest = Instance.new("Part")
-	chest.Name = "RiftSupplyChest"
-	chest.Size = Vector3.new(2.6, 2.0, 2.2)
-	chest.Color = Color3.fromRGB(245, 195, 72)
-	chest.Material = Enum.Material.Metal
-	chest.Anchored = true
-	chest.CanCollide = false
-	chest.CFrame = CFrame.new(pos.X, 1.4, pos.Z)
-	chest.Parent = mapFolder
+	local chest: BasePart
+	local chestModel: Instance
+	local assets = ReplicatedStorage.Riftbound:FindFirstChild("Assets")
+	local meshes = assets and assets:FindFirstChild("Meshes")
+	local tpl = meshes and meshes:FindFirstChild("SupplyChest")
+	if tpl then
+		local clone = tpl:Clone()
+		clone.Name = "RiftSupplyChest"
+		local primary: BasePart? = nil
+		for _, d in ipairs(clone:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanCollide = false
+				if not primary then primary = d end
+			end
+		end
+		if clone:IsA("Model") and primary then
+			clone.PrimaryPart = primary
+			clone:PivotTo(CFrame.new(pos.X, 1.4, pos.Z))
+			clone.Parent = mapFolder
+			chest = primary
+			chestModel = clone
+		else
+			clone:Destroy()
+		end
+	end
+	if not chest then
+		local p = Instance.new("Part")
+		p.Name = "RiftSupplyChest"
+		p.Size = Vector3.new(2.6, 2.0, 2.2)
+		p.Color = Color3.fromRGB(245, 195, 72)
+		p.Material = Enum.Material.Metal
+		p.Anchored = true
+		p.CanCollide = false
+		p.CFrame = CFrame.new(pos.X, 1.4, pos.Z)
+		p.Parent = mapFolder
+		chest = p
+		chestModel = p
+	end
 
 	local glow = Instance.new("PointLight")
 	glow.Color = Color3.fromRGB(255, 215, 95)
@@ -287,14 +317,14 @@ function MatchService._SpawnSupplyChest(pos: Vector3)
 						Position = chest.Position,
 						Color = Color3.fromRGB(255, 215, 95),
 					})
-					chest:Destroy()
+					chestModel:Destroy()
 					break
 				end
 			end
 			task.wait(0.2)
 		end
-		if chest and chest.Parent then
-			chest:Destroy()
+		if chestModel and chestModel.Parent then
+			chestModel:Destroy()
 		end
 	end)
 end

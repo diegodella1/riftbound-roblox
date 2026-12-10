@@ -74,13 +74,49 @@ local function makePart(parent: Instance, name: string, size: Vector3, cf: CFram
 	return p
 end
 
+local function cloneTexturedMesh(meshName: string, parent: Instance, targetCF: CFrame, canCollide: boolean?): BasePart?
+	local assets = ReplicatedStorage.Riftbound:FindFirstChild("Assets")
+	local meshes = assets and assets:FindFirstChild("Meshes")
+	local tpl = meshes and meshes:FindFirstChild(meshName)
+	if not tpl then return nil end
+	local clone = tpl:Clone()
+	local primary: BasePart? = nil
+	for _, d in ipairs(clone:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = if canCollide == nil then false else canCollide
+			if not primary then primary = d end
+		end
+	end
+	if clone:IsA("BasePart") then
+		clone.Anchored = true
+		clone.CanCollide = if canCollide == nil then false else canCollide
+		primary = clone
+	end
+	if clone:IsA("Model") and primary then
+		clone.PrimaryPart = primary
+		clone:PivotTo(targetCF)
+	elseif primary then
+		primary.CFrame = targetCF
+	end
+	clone.Parent = parent
+	return primary
+end
+
 local function makeBrazier(parent: Instance, pos: Vector3, flameColor: Color3, ironColor: Color3)
 	local m = Instance.new("Model")
 	m.Name = "Brazier"
-	makePart(m, "Pedestal", Vector3.new(2.6, 1.4, 2.6), CFrame.new(pos + Vector3.new(0, 0.7, 0)), ironColor, Enum.Material.Metal)
-	makePart(m, "Stem", Vector3.new(1.4, 2.2, 1.4), CFrame.new(pos + Vector3.new(0, 2.5, 0)), ironColor, Enum.Material.Metal)
-	makePart(m, "Bowl", Vector3.new(3.2, 1.1, 3.2), CFrame.new(pos + Vector3.new(0, 4.0, 0)), ironColor, Enum.Material.Metal)
-	local embers = makePart(m, "Embers", Vector3.new(2.2, 0.5, 2.2), CFrame.new(pos + Vector3.new(0, 4.55, 0)), flameColor, Enum.Material.Neon, false)
+	local meshPart = cloneTexturedMesh("Brazier", m, CFrame.new(pos + Vector3.new(0, 2.4, 0)), true)
+	local embers: Part
+	if meshPart then
+		embers = makePart(m, "Embers", Vector3.new(1.5, 0.4, 1.5), CFrame.new(pos + Vector3.new(0, 4.3, 0)), flameColor, Enum.Material.Neon, false)
+		embers.Transparency = 0.25
+	else
+		makePart(m, "Pedestal", Vector3.new(2.6, 1.4, 2.6), CFrame.new(pos + Vector3.new(0, 0.7, 0)), ironColor, Enum.Material.Metal)
+		makePart(m, "Stem", Vector3.new(1.4, 2.2, 1.4), CFrame.new(pos + Vector3.new(0, 2.5, 0)), ironColor, Enum.Material.Metal)
+		makePart(m, "Bowl", Vector3.new(3.2, 1.1, 3.2), CFrame.new(pos + Vector3.new(0, 4.0, 0)), ironColor, Enum.Material.Metal)
+		embers = makePart(m, "Embers", Vector3.new(2.2, 0.5, 2.2), CFrame.new(pos + Vector3.new(0, 4.55, 0)), flameColor, Enum.Material.Neon, false)
+	end
 
 	local fire = Instance.new("ParticleEmitter")
 	fire.Color = ColorSequence.new(flameColor, Color3.fromRGB(255, 230, 140))
@@ -117,8 +153,9 @@ local function makeRiftCore(parent: Instance, pos: Vector3, runeColor: Color3, s
 		makePart(m, "ObeliskCap", Vector3.new(1.1, 1.1, 1.1), CFrame.new(pos + offset + Vector3.new(0, 8.9, 0)), runeColor, Enum.Material.Neon, false)
 	end
 
-	-- Floating energy crystal
-	local crystal = makePart(m, "CoreCrystal", Vector3.new(3.2, 6.2, 3.2), CFrame.new(pos + Vector3.new(0, 6.8, 0)) * CFrame.Angles(0, math.rad(45), 0), runeColor, Enum.Material.Neon, false)
+	-- Floating textured 3D Rift Core Crystal (falls back to stylized crystal part if unavailable)
+	local crystal = cloneTexturedMesh("RiftCoreCrystal", m, CFrame.new(pos + Vector3.new(0, 6.2, 0)), false)
+		or makePart(m, "CoreCrystal", Vector3.new(3.2, 6.2, 3.2), CFrame.new(pos + Vector3.new(0, 6.8, 0)) * CFrame.Angles(0, math.rad(45), 0), runeColor, Enum.Material.Neon, false)
 	local light = Instance.new("PointLight")
 	light.Color = runeColor
 	light.Brightness = 3.2
