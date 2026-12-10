@@ -1,22 +1,42 @@
-# RIFTBOUND — Co-op Action Trap-Defense Game for Roblox (Luau)
+# RIFTBOUND v2.0 — Co-op Night Survival & Trap-Defense Game for Roblox (Luau)
 
+[![Version](https://img.shields.io/badge/Version-v2.0%20Night%20Survival-8A4FFF?style=for-the-badge)](#night-survival-mode-99-noches--v20)
 [![Roblox Studio](https://img.shields.io/badge/Engine-Roblox%20Studio-00A2FF?style=for-the-badge&logo=roblox)](https://create.roblox.com/)
 [![Language](https://img.shields.io/badge/Language-Luau%20(Strict)-2B5B84?style=for-the-badge)](https://luau-lang.org/)
-[![Players](https://img.shields.io/badge/Co--op-1--4%20Players-529B5C?style=for-the-badge)](#features)
+[![Players](https://img.shields.io/badge/Co--op-1--4%20Players-529B5C?style=for-the-badge)](#core-features)
 [![Tests](https://img.shields.io/badge/Integration%20Tests-30%2F30%20Passing-brightgreen?style=for-the-badge)](docs/RED_BLUE_AUDIT.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F5C658?style=for-the-badge)](LICENSE)
 
-> **RIFTBOUND** is an original **1–4 player co-op third-person action & trap-defense game** built in **Roblox Studio (Luau)** — combining fast-paced third-person melee/ranged/arcane combat, 15 surface-snapped traps (Floor, Wall, Ceiling, Utility), elemental trap combos, flow-field BFS pathfinding, 5 dark-fantasy campaign maps, Endless Mode with extraction votes, 26 achievements, and a server-authoritative anti-exploit architecture.
+> **RIFTBOUND** is an original **1–4 player co-op third-person Night Survival & trap-defense game** built in **Roblox Studio (Luau)** — blending *Orcs Must Die*-style tactical trap defense with *99 Nights*-inspired survival tension: dynamic Day/Night lighting cycles, 5 random Night Events, a campfire-style **Core Refuge** healing aura, 1-click **99 Nights** entry, 15 surface-snapped traps, elemental combos, flow-field BFS pathfinding, 5 dark-fantasy maps, 26 achievements, and a server-authoritative anti-exploit architecture.
 >
-> *Juego cooperativo de defensa con trampas y combate en tercera persona (1–4 jugadores) construido en Roblox Studio con Luau modular, servidor autoritativo, 5 mapas, 8 armas, 15 trampas, 8 arquetipos de enemigos, combos elementales y modo infinito.*
+> *Juego cooperativo de supervivencia nocturna y defensa con trampas en tercera persona (1–4 jugadores) construido en Roblox Studio con Luau modular: ciclo Día/Noche dinámico, 5 Eventos de Noche aleatorios, Núcleo Refugio curativo, entrada en 1 click a **99 Noches**, 5 mapas, 8 armas, 15 trampas, 8 arquetipos de enemigos y combos elementales.*
 
 ---
 
 ## Visual Showcase (Captured Live in Roblox Studio)
 
-| Lobby Sanctuary & Social Hooks | Combat HUD & Over-the-Shoulder View | The Gate Corridor & Portal | 3D Textured Meshes Showcase |
+| Dawn Preparation & Core Refuge (v2.0) | Night Survival & Refuge Healing HUD (v2.0) | Lobby Sanctuary & Social Hooks | 3D Textured Meshes Showcase |
 | :---: | :---: | :---: | :---: |
-| ![Riftbound Lobby](assets/screenshots/lobby.jpg) | ![Riftbound Combat HUD](assets/screenshots/combat_hud.jpg) | ![The Gate Corridor](assets/screenshots/the_gate_corridor.jpg) | ![3D Textured Meshes](assets/screenshots/meshes_showcase.jpg) |
+| ![Riftbound v2.0 Dawn Prep](assets/screenshots/day_prep_v2.jpg) | ![Riftbound v2.0 Night Survival](assets/screenshots/night_survival_v2.jpg) | ![Riftbound Lobby](assets/screenshots/lobby.jpg) | ![3D Textured Meshes](assets/screenshots/meshes_showcase.jpg) |
+
+---
+
+## Night Survival Mode ("99 Noches" — v2.0)
+
+- **1-Click Instant Entry (`▶ SOBREVIVIR AHORA`):** Jump straight into **99 Nights Survival** from the Lobby with zero friction (unlocked from session 1, with Campaign maps always available as an alternate mode).
+- **Dynamic Day / Night Cycle:** Smooth `TweenService` atmosphere transitions from **Warm Golden Dawn** (Preparation & Intermission build phases) into **Midnight** when the horde awakens.
+- **Core Refuge Healing Aura ("Núcleo Refugio"):** A glowing sanctuary ring (18-stud radius) surrounds the Rift Core on every map — standing inside regenerates **+8 HP/s** and lights up the **`REFUGIO +HP`** indicator on the HUD.
+- **5 Random Night Events** (`NightEventsConfig.luau` — rolled dynamically from Night 2+, with *Noche del Alcaide* guaranteed every 5 nights):
+
+| Night Event | Atmosphere | Gameplay Twist |
+| :--- | :--- | :--- |
+| **Luna de Sangre** (*Blood Moon*) | Crimson midnight sky & red fog | Enemies +20% speed & +15% HP, **+40% gold** |
+| **Niebla Abismal** (*Abyssal Fog*) | Dense eerie teal-indigo fog | Enemies +15% damage, traps recharge **15% faster** & **+25% gold** |
+| **Tormenta Eléctrica** (*Lightning Storm*) | Stormy sky + ambient lightning flashes | Every enemy spawns **Wet** (instant Electric & Freeze combos!) & **+20% gold** |
+| **Lluvia de Grieta** (*Rift Rain*) | Arcane violet-gold night | **2 bonus Rift Supply Chests** drop mid-night (team gold, heal & frenzy) |
+| **Noche del Alcaide** (*Warden Night*) | Obsidian-violet eclipse | Extra **Elite Brutes** invade with **+50% gold** & guaranteed Supply Chests |
+
+- **Milestone Extraction Votes:** Every 5 nights survived, permanent coins are secured idempotently and the squad votes to extract with the loot or push deeper toward **Night 99**.
 
 ---
 
@@ -64,7 +84,7 @@
 ```mermaid
 flowchart LR
     Client["StarterPlayerScripts/Riftbound<br/>ClientMain + 6 Controllers<br/>(UI, Camera, Combat, Build, VFX, Audio)"]
-    Remotes["ReplicatedStorage/Riftbound<br/>Remotes + 8 Configs + TrapGrid"]
+    Remotes["ReplicatedStorage/Riftbound<br/>Remotes + 9 Configs + TrapGrid"]
     Server["ServerScriptService/Riftbound<br/>Main + 13 Authoritative Services"]
     Nav["NavigationService<br/>Grid Flow-Field BFS"]
     Data["PlayerDataService<br/>DataStore + Safe Local Fallback"]
@@ -80,7 +100,7 @@ flowchart LR
 Riftbound/
 ├── Riftbound.rbxlx                  # Complete playable Roblox Studio place file
 ├── src/
-│   ├── ReplicatedStorage/Riftbound/ # 8 Config modules + Shared TrapGrid
+│   ├── ReplicatedStorage/Riftbound/ # 9 Config modules (incl. NightEventsConfig) + TrapGrid
 │   ├── ServerScriptService/Riftbound/ # Main + 13 server-authoritative services
 │   └── StarterPlayerScripts/Riftbound/ # ClientMain + 6 client controllers
 ├── assets/screenshots/              # Live Studio captures
@@ -103,8 +123,9 @@ Riftbound/
 | Select Trap Slot | `1` – `5` | HUD | Trap Hotbar |
 | Rotate / Place / Cancel Trap | `R` / `LMB` / `RMB` or `Esc` | `X` / `R2` / `L2` | HUD |
 | Inspect / Upgrade / Sell Trap | `F` | — | HUD |
-| Ready Up (Skip Prep) | `G` | — | `LISTO` Button |
+| Ready Up (Skip Dawn Prep) | `G` | — | `LISTO` Button |
 | Co-op Pings (Danger / Help) | `Z` / `X` | — | `PELIGRO` / `AYUDA` |
+| Victory Emote | `V` | — | — |
 
 ---
 
