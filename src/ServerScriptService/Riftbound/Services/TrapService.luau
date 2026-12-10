@@ -59,6 +59,10 @@ TrapService.IsBuildAllowed = function(): boolean
 	return true
 end
 
+TrapService.GetCooldownMultiplier = function(): number
+	return 1.0
+end
+
 local function makePart(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, canCollide: boolean?): Part
 	local p = Instance.new("Part")
 	p.Name = name
@@ -540,7 +544,7 @@ function TrapService._TickAll()
 		end
 
 		-- Activate trap!
-		tr.CooldownUntil = now + tierCfg.Cooldown
+		tr.CooldownUntil = now + (tierCfg.Cooldown * TrapService.GetCooldownMultiplier())
 		TrapService._AnimateTrap(tr)
 
 		local sourceType = "Trap" .. tr.Surface

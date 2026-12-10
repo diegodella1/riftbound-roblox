@@ -56,11 +56,14 @@ local nextId = 0
 -- External hooks injected by MatchService / TrapService / CombatService to avoid circular requires
 EnemyService.OnCoreReached = nil :: ((coreDamage: number, enemyName: string) -> ())?
 EnemyService.OnEnemyKilled = nil :: ((enemy: EnemyInstance, killerUserId: number?, sourceType: string) -> ())?
+EnemyService.OnEnemyDamaged = nil :: ((enemy: EnemyInstance, amount: number, sourceUserId: number?, sourceType: string) -> ())?
 EnemyService.OnDamagePlayer = nil :: ((player: Player, amount: number, sourcePos: Vector3) -> ())?
 EnemyService.GetDestructibleTraps = nil :: (() -> { any })?
 EnemyService.DamageTrap = nil :: ((trapId: string, amount: number) -> ())?
 EnemyService.GetAmpMultiplierAt = nil :: ((pos: Vector3) -> number)?
 EnemyService.OnBossSummon = nil :: ((pos: Vector3) -> ())?
+EnemyService.GetGoldMultiplier = function(): number return 1.0 end
+EnemyService.GetVolatileConfig = function(): (number, number) return 0, 0 end
 
 local function makeLimb(parent: Instance, name: string, size: Vector3, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -386,6 +389,9 @@ function EnemyService.DamageEnemy(
 	if sourceUserId then
 		e.RecentDamagers[sourceUserId] = os.clock()
 	end
+	if EnemyService.OnEnemyDamaged then
+		EnemyService.OnEnemyDamaged(e, finalDmg, sourceUserId, sourceType)
+	end
 
 	-- Update overhead HP bar
 	if e.HpBarFill then
@@ -438,8 +444,19 @@ function EnemyService._KillEnemy(e: EnemyInstance, killerUserId: number?, source
 		end
 	end
 
-	-- Economy distribution (50% killer/assisters + 50% active team)
-	EconomyService.DistributeKillBounty(e.GoldReward, killerUserId, assisters)
+	-- Economy distribution (50% killer/assisters + 50% active team, scaled by Mutator gold mult)
+	local goldMult = EnemyService.GetGoldMultiplier()
+	EconomyService.DistributeKillBounty(math.floor(e.GoldReward * goldMult), killerUserId, assisters)
+
+	-- Volatile Enemies Mutator: explode on death damaging nearby enemies!
+	local volDmg, volRad = EnemyService.GetVolatileConfig()
+	if volDmg > 0 and volRad > 0 and e.Root then
+		for _, other in ipairs(enemyList) do
+			if other.Alive and other.Id ~= e.Id and (other.Root.Position - e.Root.Position).Magnitude <= volRad then
+				EnemyService.DamageEnemy(other.Id, volDmg, "Fire", killerUserId, "Combo", nil, true)
+			end
+		end
+	end
 
 	-- Stats & Achievements
 	if killerUserId then

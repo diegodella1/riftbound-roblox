@@ -141,6 +141,37 @@ RequestAction.OnServerEvent:Connect(function(player: Player, action: any, payloa
 			sendToast(player, ok, msg)
 		end
 
+	elseif action == "SelectMutator" then
+		if not allowAction(uid, "Lobby", 0.2) then return end
+		if type(payload.MutatorId) == "string" then
+			local ok, msg = MatchService.SelectMutator(player, payload.MutatorId)
+			sendToast(player, ok, msg)
+		end
+
+	elseif action == "EquipTitle" then
+		if not allowAction(uid, "Title", 0.3) then return end
+		if type(payload.Title) == "string" then
+			local ok, msg = ProgressionService.EquipTitle(uid, payload.Title)
+			if ok then MatchService.ApplyOverheadTitle(player) end
+			sendProfile(player)
+			sendToast(player, ok, msg)
+		end
+
+	elseif action == "VictoryEmote" then
+		if not allowAction(uid, "Emote", 2.5) then return end
+		local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if hrp then
+			local CombatFX = Remotes:FindFirstChild("CombatFX") :: RemoteEvent?
+			if CombatFX then
+				CombatFX:FireAllClients("ComboTrigger", {
+					ComboId = "Emote",
+					DisplayName = player.Name .. " CELEBRA LA VICTORIA!",
+					Position = hrp.Position,
+					Color = Color3.fromRGB(245, 198, 88),
+				})
+			end
+		end
+
 	elseif action == "SelectMode" then
 		if not allowAction(uid, "Lobby", 0.2) then return end
 		local ok, msg = MatchService.SelectMode(player, payload.IsEndless == true)

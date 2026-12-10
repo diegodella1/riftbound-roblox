@@ -35,20 +35,21 @@ Este documento registra la auditoría adversarial (Red/Blue Team) y de diseño d
 
 ---
 
-## 3. Hoja de Ruta Priorizada para Escalar a Lanzamiento Comercial
+## 3. Mejoras de Replayability, MVP y Stress Test (Implementadas en v1.2)
 
-### Arte, Modelos y Animaciones (Mayor impacto visual)
-- **Modelos 3D esculpidos (`MeshPart` + PBR `SurfaceAppearance`):** Reemplazar los proxies procedurales de las 8 armas, 15 trampas y 8 enemigos por mallas estilizadas de fantasía oscura (usando Blender + `rbx-import-asset` o `generate_mesh`).
-- **Animaciones R15 dedicadas (`KeyframeSequence` / `AnimationGraph`):** Reemplazar los tweens procedurales de swing/marcha por animaciones con peso, anticipación y *follow-through* reales para cada arma y arquetipo.
-- **Iconos 2D ilustrados (`ImageLabel`):** Reemplazar los códigos de 3 letras (`ESP`, `PIN`, `BRE`) por iconos vectoriales estilizados de cada arma y trampa.
+- **5 Mutadores de Oleada (`MutatorsConfig`):** *Estándar*, *Fiebre del Oro (x2 oro / +25% HP)*, *Gravedad de Grieta (`Gravity = 75`)*, *Horda Volátil (explosión al morir)* y *Ritmo Frenético (+20% velocidad / -25% cooldown trampas)* con bonos de monedas (+15% a +25%).
+- **Tarjetas MVP compartibles al final de la partida:** cálculo automático de `DESTRUCTOR` (mayor daño), `ARQUITECTO LETAL` (más bajas con trampas) y `SEGADOR` (más bajas totales) en la pantalla de Resultados.
+- **Títulos sobre la cabeza + Selector en Lobby + Emote de Victoria (`[V]`):** los títulos desbloqueados por logros se equipan desde `RECORDS` y aparecen sobre el personaje.
+- **Prueba de Estrés de Oleada Densa (38 enemigos + Jefe simultáneos):** `avg = 19.1ms` por Heartbeat (~52 FPS en Wine/HD 5500) y limpieza total a 0 enemigos al volver al Lobby.
 
-### Dinamismo y Rejugabilidad con Amigos
-- **Mutadores de Oleada semanales / por mapa** (ej.: *Gravedad Baja*, *Enemigos Explosivos*, *Oro Doble*).
-- **Tarjetas de MVP al final de la partida** (*Mayor daño*, *Arquitecto de Trampas*, *Maestro de Combos*, *Salvador del Equipo*) — genera capturas compartibles entre amigos.
-- **Emotes de Victoria y Títulos visibles sobre la cabeza** en el Lobby Santuario.
-- **Modo Foto / Cámara Libre en Lobby** + badge de récord personal en Modo Infinito.
+## 4. Pendientes de Arte Externo y Producción Live
+
+### Arte, Modelos y Animaciones (Activos externos)
+- **Modelos 3D esculpidos (`MeshPart` + PBR `SurfaceAppearance`):** Reemplazar los proxies procedurales por mallas esculpidas en Blender (`.glb`/`.fbx` vía `rbx-import-asset`).
+- **Animaciones R15 publicadas (`KeyframeSequence` / `AnimationGraph`):** Reemplazar los tweens procedurales por sets de animación publicados.
+- **Iconos 2D ilustrados (`ImageLabel`):** Reemplazar badges de texto por ilustraciones propias.
 
 ### Validaciones pendientes antes de publicar
 - Prueba multicliente real (2–4 jugadores en Studio Local Server).
-- Validación de `DataStoreService` en experiencia publicada (privada/staging).
-- Perfilado con MicroProfiler (`rbx-perf-profiling`) en oleada densa de 38 enemigos + Jefe en PC y dispositivo mobile real.
+- Validación de `DataStoreService` en experiencia publicada (staging).
+- Prueba de rendimiento en dispositivo mobile físico real.

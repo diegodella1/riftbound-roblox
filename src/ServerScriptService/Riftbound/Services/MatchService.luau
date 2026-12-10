@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Riftbound.Config.GameConfig)
 local MapsConfig = require(ReplicatedStorage.Riftbound.Config.MapsConfig)
 local WeaponsConfig = require(ReplicatedStorage.Riftbound.Config.WeaponsConfig)
+local MutatorsConfig = require(ReplicatedStorage.Riftbound.Config.MutatorsConfig)
 
 local PlayerDataService = require(script.Parent.PlayerDataService)
 local ProgressionService = require(script.Parent.ProgressionService)
@@ -28,6 +29,7 @@ local matchState = GameConfig.STATES.Lobby
 local selectedMapId = "TheGate"
 local selectedDifficulty = "Normal"
 local selectedEndless = false
+local selectedMutatorId = "None"
 
 local matchId = ""
 local currentWave = 0
@@ -39,9 +41,50 @@ local maxGroupSizeInMatch = 1
 local securedEndlessCoins: { [number]: number } = {}
 local readyPlayers: { [number]: boolean } = {}
 local extractVotes: { [number]: boolean } = {} -- true = extract, false = continue
-local matchStatsByPlayer: { [number]: { Kills: number, TrapKills: number, Combos: number } } = {}
+local matchStatsByPlayer: { [number]: { Kills: number, TrapKills: number, Combos: number, Damage: number } } = {}
 local killStreaks: { [number]: { Count: number, LastKill: number } } = {}
 local loopToken = 0
+
+function MatchService.ApplyOverheadTitle(player: Player)
+	local char = player.Character
+	local head = char and char:FindFirstChild("Head") :: BasePart?
+	if not head then return end
+	local old = head:FindFirstChild("RiftTitleTag")
+	if old then old:Destroy() end
+
+	local prof = PlayerDataService.GetProfile(player.UserId)
+	local titleStr = if prof and prof.EquippedTitle then prof.EquippedTitle else "Novato"
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "RiftTitleTag"
+	bb.Size = UDim2.new(0, 190, 0, 38)
+	bb.StudsOffset = Vector3.new(0, 2.7, 0)
+	bb.AlwaysOnTop = false
+	bb.MaxDistance = 75
+	bb.Adornee = head
+	bb.Parent = head
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, 0, 0.5, 0)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.GothamBlack
+	titleLbl.TextSize = 13
+	titleLbl.TextColor3 = Color3.fromRGB(245, 198, 88)
+	titleLbl.TextStrokeTransparency = 0.25
+	titleLbl.Text = "[" .. string.upper(titleStr) .. "]"
+	titleLbl.Parent = bb
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Size = UDim2.new(1, 0, 0.5, 0)
+	nameLbl.Position = UDim2.fromScale(0, 0.5)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Font = Enum.Font.GothamBold
+	nameLbl.TextSize = 12
+	nameLbl.TextColor3 = Color3.fromRGB(235, 240, 255)
+	nameLbl.TextStrokeTransparency = 0.35
+	nameLbl.Text = player.Name
+	nameLbl.Parent = bb
+end
 
 local function getHostUserId(): number?
 	local list = Players:GetPlayers()
@@ -63,6 +106,35 @@ function MatchService.Init()
 		return matchState == GameConfig.STATES.Preparation
 			or matchState == GameConfig.STATES.WaveActive
 			or matchState == GameConfig.STATES.Intermission
+	end
+
+	TrapService.GetCooldownMultiplier = function(): number
+		local mut = MutatorsConfig.Items[selectedMutatorId]
+		return if mut and mut.TrapCooldownMult then mut.TrapCooldownMult else 1.0
+	end
+
+	EnemyService.GetGoldMultiplier = function(): number
+		local mut = MutatorsConfig.Items[selectedMutatorId]
+		return if mut and mut.GoldMult then mut.GoldMult else 1.0
+	end
+
+	EnemyService.GetVolatileConfig = function(): (number, number)
+		local mut = MutatorsConfig.Items[selectedMutatorId]
+		if mut and mut.VolatileExplosionDamage and mut.VolatileExplosionRadius then
+			return mut.VolatileExplosionDamage, mut.VolatileExplosionRadius
+		end
+		return 0, 0
+	end
+
+	EnemyService.OnEnemyDamaged = function(_enemy: any, amount: number, sourceUserId: number?, _sourceType: string)
+		if sourceUserId then
+			local st = matchStatsByPlayer[sourceUserId]
+			if not st then
+				st = { Kills = 0, TrapKills = 0, Combos = 0, Damage = 0 }
+				matchStatsByPlayer[sourceUserId] = st
+			end
+			st.Damage += amount
+		end
 	end
 
 	CombatService.IsCombatAllowed = function(): boolean
@@ -107,7 +179,7 @@ function MatchService.Init()
 		if killerUserId then
 			local st = matchStatsByPlayer[killerUserId]
 			if not st then
-				st = { Kills = 0, TrapKills = 0, Combos = 0 }
+				st = { Kills = 0, TrapKills = 0, Combos = 0, Damage = 0 }
 				matchStatsByPlayer[killerUserId] = st
 			end
 			st.Kills += 1
@@ -257,6 +329,7 @@ function MatchService.GetSnapshot(): { [string]: any }
 		MapId = selectedMapId,
 		Difficulty = selectedDifficulty,
 		IsEndless = selectedEndless,
+		MutatorId = selectedMutatorId,
 		HostUserId = getHostUserId(),
 		Wave = currentWave,
 		TotalWaves = if selectedEndless then 0 else totalWaves,
@@ -307,6 +380,22 @@ function MatchService.SelectDifficulty(player: Player, diff: string): (boolean, 
 	selectedDifficulty = diff
 	MatchService.BroadcastState()
 	return true, "Dificultad: " .. GameConfig.DIFFICULTIES[diff].Name
+end
+
+function MatchService.SelectMutator(player: Player, mutatorId: string): (boolean, string)
+	if matchState ~= GameConfig.STATES.Lobby then
+		return false, "Solo en el Lobby"
+	end
+	if player.UserId ~= getHostUserId() then
+		return false, "Solo el anfitrion puede cambiar el mutador"
+	end
+	local def = MutatorsConfig.Items[mutatorId]
+	if not def then
+		return false, "Mutador invalido"
+	end
+	selectedMutatorId = mutatorId
+	MatchService.BroadcastState()
+	return true, "Mutador: " .. def.Name
 end
 
 function MatchService.SelectMode(player: Player, isEndless: boolean): (boolean, string)
@@ -420,6 +509,10 @@ function MatchService.StartMatch(requester: Player): (boolean, string)
 	local mapDef = MapsConfig.Items[selectedMapId] or MapsConfig.Items.TheGate
 	MapService.LoadMap(mapDef.Id)
 
+	-- Apply Mutator world gravity
+	local mut = MutatorsConfig.Items[selectedMutatorId] or MutatorsConfig.Items.None
+	workspace.Gravity = mut.Gravity or 196.2
+
 	local diffCfg = GameConfig.DIFFICULTIES[selectedDifficulty] or GameConfig.DIFFICULTIES.Normal
 	matchId = string.format("%s_%d_%d", mapDef.Id, os.time(), math.random(1000, 9999))
 	currentWave = 0
@@ -461,7 +554,8 @@ function MatchService._RunMatchLoop(myToken: number)
 		currentWave += 1
 		readyPlayers = {}
 		matchState = GameConfig.STATES.WaveActive
-		WaveService.StartWave(selectedMapId, currentWave, selectedDifficulty, selectedEndless)
+		local mut = MutatorsConfig.Items[selectedMutatorId] or MutatorsConfig.Items.None
+		WaveService.StartWave(selectedMapId, currentWave, selectedDifficulty, selectedEndless, mut.EnemyHpMult, mut.EnemySpeedMult)
 		MatchService.BroadcastState()
 
 		-- Wait until all pending enemies spawned and all alive enemies are cleared
@@ -563,7 +657,26 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 	MatchService.BroadcastState()
 
 	local coreRatio = coreHp / math.max(1, maxCoreHp)
+	local mut = MutatorsConfig.Items[selectedMutatorId] or MutatorsConfig.Items.None
 	local resultsByPlayer: { [number]: any } = {}
+
+	-- Compute Shareable MVP Awards across the squad!
+	local topDmgName, topDmgVal = "-", 0
+	local topTrapName, topTrapVal = "-", 0
+	local topKillName, topKillVal = "-", 0
+	for _, pl in ipairs(Players:GetPlayers()) do
+		local st = matchStatsByPlayer[pl.UserId]
+		if st then
+			if st.Damage >= topDmgVal then topDmgVal = st.Damage; topDmgName = pl.Name end
+			if st.TrapKills >= topTrapVal then topTrapVal = st.TrapKills; topTrapName = pl.Name end
+			if st.Kills >= topKillVal then topKillVal = st.Kills; topKillName = pl.Name end
+		end
+	end
+	local mvpCards = {
+		{ Award = "DESTRUCTOR", Player = topDmgName, Value = tostring(topDmgVal) .. " Dano" },
+		{ Award = "ARQUITECTO LETAL", Player = topTrapName, Value = tostring(topTrapVal) .. " Bajas Trampa" },
+		{ Award = "SEGADOR", Player = topKillName, Value = tostring(topKillVal) .. " Bajas" },
+	}
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		local uid = p.UserId
@@ -573,11 +686,12 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 
 		if victory and not selectedEndless then
 			local c, st, endUnl = ProgressionService.RecordCampaignVictory(uid, selectedMapId, selectedDifficulty, coreRatio, matchId)
-			-- Co-op Squad Shareable Hook: +25% bonus coins when playing with 2+ players!
-			if maxGroupSizeInMatch >= 2 and c > 0 then
-				local coopBonus = math.floor(c * 0.25)
-				if ProgressionService.AddCoins(uid, coopBonus, matchId .. "_coop_" .. tostring(uid)) then
-					c += coopBonus
+			-- Mutator & Co-op Squad Bonus Coins
+			local bonusRatio = ((mut.CoinBonusMult or 1.0) - 1.0) + (if maxGroupSizeInMatch >= 2 then 0.25 else 0)
+			if bonusRatio > 0 and c > 0 then
+				local extra = math.floor(c * bonusRatio)
+				if ProgressionService.AddCoins(uid, extra, matchId .. "_bonus_" .. tostring(uid)) then
+					c += extra
 				end
 			end
 			coinsEarned += c
@@ -611,12 +725,13 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 			coinsEarned += ProgressionService.RecordDefeatReward(uid, selectedMapId, selectedDifficulty, currentWave, matchId)
 		end
 
-		local pStats = matchStatsByPlayer[uid] or { Kills = 0, TrapKills = 0, Combos = 0 }
+		local pStats = matchStatsByPlayer[uid] or { Kills = 0, TrapKills = 0, Combos = 0, Damage = 0 }
 		resultsByPlayer[uid] = {
 			Victory = victory,
 			Reason = reason,
 			MapId = selectedMapId,
 			Difficulty = selectedDifficulty,
+			MutatorId = selectedMutatorId,
 			IsEndless = selectedEndless,
 			WaveReached = currentWave,
 			Stars = stars,
@@ -624,6 +739,8 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 			EndlessUnlocked = endlessNowUnlocked,
 			Kills = pStats.Kills,
 			TrapKills = pStats.TrapKills,
+			Damage = pStats.Damage,
+			MVPCards = mvpCards,
 			Profile = PlayerDataService.GetProfile(uid),
 		}
 		StateSync:FireClient(p, "MatchResults", resultsByPlayer[uid])
@@ -643,6 +760,7 @@ function MatchService.ReturnToLobby()
 	TrapService.ClearAll()
 	StatusEffectService.ClearAll()
 	MapService.UnloadMap()
+	workspace.Gravity = 196.2
 
 	readyPlayers = {}
 	matchState = GameConfig.STATES.Lobby
@@ -671,6 +789,7 @@ function MatchService.OnPlayerAdded(player: Player)
 				hrp.CFrame = CFrame.new(MapService.GetPlayerMatchSpawn(1))
 			end
 		end
+		MatchService.ApplyOverheadTitle(player)
 	end)
 	MatchService.BroadcastState()
 end

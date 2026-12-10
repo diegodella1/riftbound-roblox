@@ -3,7 +3,7 @@
 [![Roblox Studio](https://img.shields.io/badge/Engine-Roblox%20Studio-00A2FF?style=for-the-badge&logo=roblox)](https://create.roblox.com/)
 [![Language](https://img.shields.io/badge/Language-Luau%20(Strict)-2B5B84?style=for-the-badge)](https://luau-lang.org/)
 [![Players](https://img.shields.io/badge/Co--op-1--4%20Players-529B5C?style=for-the-badge)](#features)
-[![Tests](https://img.shields.io/badge/Integration%20Tests-24%2F24%20Passing-brightgreen?style=for-the-badge)](docs/RED_BLUE_AUDIT.md)
+[![Tests](https://img.shields.io/badge/Integration%20Tests-30%2F30%20Passing-brightgreen?style=for-the-badge)](docs/RED_BLUE_AUDIT.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F5C658?style=for-the-badge)](LICENSE)
 
 > **RIFTBOUND** is an original **1–4 player co-op third-person action & trap-defense game** built in **Roblox Studio (Luau)** — combining fast-paced third-person melee/ranged/arcane combat, 15 surface-snapped traps (Floor, Wall, Ceiling, Utility), elemental trap combos, flow-field BFS pathfinding, 5 dark-fantasy campaign maps, Endless Mode with extraction votes, 26 achievements, and a server-authoritative anti-exploit architecture.
@@ -49,7 +49,7 @@
 - **Launcher / Pusher + Pit / Lava** → *Lethal Displacement* instant kill + bonus attribution
 - **Rift Killstreaks (`x3 / x5 / x8 / x12`)** → bonus match gold + dynamic announcer banners
 - **Mid-Wave Rift Supply Chests** → dropped by Brutes & Bosses for team gold, heal & 8s Runic Frenzy speed boost
-- **Social & Retention Hooks** → Daily Login Streak (`+80+` coins), **+25% Co-op Squad Coin Bonus**, and one-click Roblox Friend Invite (`SocialService:PromptGameInvite`)
+- **Social & Retention Hooks** → Daily Login Streak (`+80+` coins), **+25% Co-op Squad Coin Bonus**, one-click Roblox Friend Invite (`SocialService:PromptGameInvite`), **5 Tactical Wave Mutators** (*Standard, Double Gold, Low Gravity, Volatile Enemies, Turbo Waves*), **Shareable End-of-Match MVP Cards** (*Destroyer, Lethal Architect, Reaper*), **Overhead Unlockable Titles**, and **Victory Emote (`[V]`)**!
 
 ### 8 Articulated Enemy Archetypes + Boss Mechanics
 - Grunt, Runner, Armored (physical resist, weak to electric/fire), Saboteur (targets barricades/decoys), Shaman (heals & hastes allies), Brute (knockback-resistant), Flyer (bypasses floor traps), and **Rift Warden Boss** (3 telegraphed attacks + post-slam vulnerability window).
@@ -122,7 +122,7 @@ Read the full **[Red Team / Blue Team & Game Feel Audit](docs/RED_BLUE_AUDIT.md)
 - Loadout-enforced server trap placement & NaN/Inf payload sanitization
 - Atomic purchase/refund & idempotent reward ledger (zero double-grants)
 - O(1) Flow-Field enemy steering & BFS anti-blockade barricade validation
-- 24/24 automated Server integration tests passing with zero Console errors
+- 30/30 automated Server integration tests passing (including a **38-enemy + Boss dense wave stress test** averaging `19.1ms` heartbeat) with zero Console errors
 
 ---
 

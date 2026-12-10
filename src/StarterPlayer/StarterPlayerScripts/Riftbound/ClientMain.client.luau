@@ -176,6 +176,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	-- Ready up (G)
 	elseif input.KeyCode == Enum.KeyCode.G then
 		RequestAction:FireServer("ToggleReady", {})
+	-- Victory Emote (V)
+	elseif input.KeyCode == Enum.KeyCode.V then
+		RequestAction:FireServer("VictoryEmote", {})
 	-- Ping Danger (Z) / Help (X)
 	elseif input.KeyCode == Enum.KeyCode.Z or input.KeyCode == Enum.KeyCode.X then
 		local hrp = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?

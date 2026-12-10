@@ -250,6 +250,21 @@ function ProgressionService.UpdateSettings(userId: number, settingsPatch: { [str
 	PlayerDataService.MarkDirty(userId)
 end
 
+function ProgressionService.EquipTitle(userId: number, titleName: string): (boolean, string)
+	local profile = PlayerDataService.GetProfile(userId)
+	if not profile then
+		return false, "Perfil no cargado"
+	end
+	for _, t in ipairs(profile.Titles or {}) do
+		if t == titleName then
+			profile.EquippedTitle = titleName
+			PlayerDataService.MarkDirty(userId)
+			return true, "Titulo equipado: " .. titleName
+		end
+	end
+	return false, "Titulo no desbloqueado"
+end
+
 function ProgressionService.ClaimDailyReward(userId: number): (boolean, string, number)
 	local profile = PlayerDataService.GetProfile(userId)
 	if not profile then

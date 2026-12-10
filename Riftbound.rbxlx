@@ -1922,6 +1922,7 @@ local MapsConfig = require(ReplicatedStorage.Riftbound.Config.MapsConfig)
 local WeaponsConfig = require(ReplicatedStorage.Riftbound.Config.WeaponsConfig)
 local TrapsConfig = require(ReplicatedStorage.Riftbound.Config.TrapsConfig)
 local AchievementsConfig = require(ReplicatedStorage.Riftbound.Config.AchievementsConfig)
+local MutatorsConfig = require(ReplicatedStorage.Riftbound.Config.MutatorsConfig)
 local AudioController = require(script.Parent.AudioController)
 
 local UIController = {}
@@ -2256,6 +2257,23 @@ function UIController._RefreshLobbyContent()
 		end)
 		inviteBtn.TextScaled = true
 
+		-- Tactical Wave Mutator Selector Row
+		local curMutId = matchState.MutatorId or "None"
+		local curMut = MutatorsConfig.Items[curMutId] or MutatorsConfig.Items.None
+		local mutBar = Instance.new("Frame")
+		mutBar.Size = UDim2.new(1, -8, 0, 52)
+		styleFrame(mutBar, COL_PANEL, 10, curMut.AccentColor)
+		mutBar.Parent = lobbyContent
+
+		makeLabel(mutBar, "MUTADOR: " .. curMut.Name, UDim2.new(0.62, 0, 0, 20), UDim2.new(0, 10, 0, 4), 13, curMut.AccentColor)
+		makeLabel(mutBar, curMut.Description, UDim2.new(0.64, 0, 0, 24), UDim2.new(0, 10, 0, 24), 10, COL_MUTED)
+		local mutBtn = makeBtn(mutBar, "CAMBIAR MUTADOR", UDim2.new(0.32, 0, 0, 34), UDim2.new(0.66, 0, 0, 9), COL_CARD, function()
+			local idx = table.find(MutatorsConfig.Order, curMutId) or 1
+			local nextIdx = (idx % #MutatorsConfig.Order) + 1
+			RequestAction:FireServer("SelectMutator", { MutatorId = MutatorsConfig.Order[nextIdx] })
+		end)
+		mutBtn.TextScaled = true
+
 		-- 5 Maps Cards (responsive: text top, button bottom-right with zero overlap!)
 		for _, mapId in ipairs(MapsConfig.Order) do
 			local mDef = MapsConfig.Items[mapId]
@@ -2362,9 +2380,33 @@ function UIController._RefreshLobbyContent()
 		end
 
 	elseif activeLobbyTab == "Records" then
-		makeLabel(lobbyContent, string.format("Bajas totales: %d | Bajas por trampas: %d | Combos: %d | Reanimaciones: %d",
+		makeLabel(lobbyContent, string.format("Bajas: %d | Trampas: %d | Combos: %d | Reanimaciones: %d",
 			profile.Stats.TotalKills or 0, profile.Stats.TrapKills or 0, profile.Stats.CombosTriggered or 0, profile.Stats.Revives or 0),
-			UDim2.new(1, -8, 0, 32), UDim2.new(), 15, COL_GOLD)
+			UDim2.new(1, -8, 0, 28), UDim2.new(), 13, COL_GOLD)
+
+		-- Overhead Title Picker
+		local titleBox = Instance.new("Frame")
+		titleBox.Size = UDim2.new(1, -8, 0, 68)
+		styleFrame(titleBox, COL_PANEL, 10, COL_GOLD)
+		titleBox.Parent = lobbyContent
+		makeLabel(titleBox, "TITULO EQUIPADO: [" .. tostring(profile.EquippedTitle or "Novato") .. "]", UDim2.new(1, -20, 0, 22), UDim2.new(0, 10, 0, 6), 13, COL_GOLD)
+		local tRow = Instance.new("Frame")
+		tRow.Size = UDim2.new(1, -20, 0, 30)
+		tRow.Position = UDim2.new(0, 10, 0, 32)
+		tRow.BackgroundTransparency = 1
+		tRow.Parent = titleBox
+		local tLayout = Instance.new("UIListLayout")
+		tLayout.FillDirection = Enum.FillDirection.Horizontal
+		tLayout.Padding = UDim.new(0, 6)
+		tLayout.Parent = tRow
+		for _, titleName in ipairs(profile.Titles or { "Novato" }) do
+			local active = profile.EquippedTitle == titleName
+			local tb = makeBtn(tRow, titleName, UDim2.new(0, 105, 1, 0), UDim2.new(), if active then Color3.fromRGB(52, 138, 88) else COL_CARD, function()
+				RequestAction:FireServer("EquipTitle", { Title = titleName })
+			end)
+			tb.TextScaled = true
+		end
+
 		local anyRec = false
 		for k, v in pairs(profile.Records) do
 			anyRec = true
@@ -2555,33 +2597,66 @@ end
 
 function UIController._BuildResults()
 	resultsRoot = Instance.new("Frame")
-	resultsRoot.Size = UDim2.new(0, 480, 0, 360)
-	resultsRoot.Position = UDim2.new(0.5, -240, 0.5, -180)
+	resultsRoot.Size = UDim2.new(0.92, 0, 0, 410)
+	resultsRoot.Position = UDim2.new(0.04, 0, 0.5, -205)
 	styleFrame(resultsRoot, COL_BG, 14, COL_GOLD)
 	resultsRoot.Visible = false
 	resultsRoot.Parent = screenGui
+	local cap = Instance.new("UISizeConstraint")
+	cap.MaxSize = Vector2.new(540, 410)
+	cap.Parent = resultsRoot
 end
 
 function UIController.ShowResults(data: any)
 	resultsRoot:ClearAllChildren()
+	local cap = Instance.new("UISizeConstraint")
+	cap.MaxSize = Vector2.new(540, 410)
+	cap.Parent = resultsRoot
+
 	local vic = data.Victory == true
-	makeLabel(resultsRoot, if vic then "VICTORIA!" else "DERROTA", UDim2.new(1, 0, 0, 46), UDim2.new(0, 0, 0, 16), 30, if vic then COL_GOLD else COL_CRIMSON, Enum.TextXAlignment.Center)
-	makeLabel(resultsRoot, data.Reason or "", UDim2.new(1, -40, 0, 26), UDim2.new(0, 20, 0, 62), 14, COL_MUTED, Enum.TextXAlignment.Center)
+	makeLabel(resultsRoot, if vic then "VICTORIA!" else "DERROTA", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 12), 28, if vic then COL_GOLD else COL_CRIMSON, Enum.TextXAlignment.Center)
+	makeLabel(resultsRoot, data.Reason or "", UDim2.new(1, -24, 0, 22), UDim2.new(0, 12, 0, 52), 13, COL_MUTED, Enum.TextXAlignment.Center)
 
 	local starText = if vic and not data.IsEndless then ("Estrellas: " .. string.rep("*", data.Stars or 0) .. string.rep("-", 3 - (data.Stars or 0))) else ("Oleada alcanzada: " .. tostring(data.WaveReached or 0))
-	makeLabel(resultsRoot, starText, UDim2.new(1, -40, 0, 28), UDim2.new(0, 20, 0, 102), 18, COL_GOLD, Enum.TextXAlignment.Center)
-	makeLabel(resultsRoot, "Monedas ganadas: +" .. tostring(data.CoinsEarned or 0), UDim2.new(1, -40, 0, 26), UDim2.new(0, 20, 0, 138), 16, COL_GREEN, Enum.TextXAlignment.Center)
-	makeLabel(resultsRoot, string.format("Bajas: %d  |  Bajas por Trampas: %d", data.Kills or 0, data.TrapKills or 0), UDim2.new(1, -40, 0, 26), UDim2.new(0, 20, 0, 174), 14, COL_TEXT, Enum.TextXAlignment.Center)
+	makeLabel(resultsRoot, starText .. "  |  +" .. tostring(data.CoinsEarned or 0) .. " Monedas", UDim2.new(1, -24, 0, 26), UDim2.new(0, 12, 0, 80), 15, COL_GOLD, Enum.TextXAlignment.Center)
+	makeLabel(resultsRoot, string.format("Dano: %d  |  Bajas: %d  |  Trampas: %d", data.Damage or 0, data.Kills or 0, data.TrapKills or 0), UDim2.new(1, -24, 0, 22), UDim2.new(0, 12, 0, 110), 13, COL_TEXT, Enum.TextXAlignment.Center)
 
-	if data.EndlessUnlocked then
-		makeLabel(resultsRoot, "MODO INFINITO DESBLOQUEADO!", UDim2.new(1, -40, 0, 26), UDim2.new(0, 20, 0, 210), 15, COL_CYAN, Enum.TextXAlignment.Center)
+	-- Shareable MVP Cards Row!
+	if type(data.MVPCards) == "table" and #data.MVPCards > 0 then
+		makeLabel(resultsRoot, "TARJETAS MVP DEL ESCUADRON", UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 0, 142), 12, COL_CYAN, Enum.TextXAlignment.Center)
+		local mvpRow = Instance.new("Frame")
+		mvpRow.Size = UDim2.new(0.94, 0, 0, 92)
+		mvpRow.Position = UDim2.new(0.03, 0, 0, 166)
+		mvpRow.BackgroundTransparency = 1
+		mvpRow.Parent = resultsRoot
+		local mLayout = Instance.new("UIListLayout")
+		mLayout.FillDirection = Enum.FillDirection.Horizontal
+		mLayout.Padding = UDim.new(0.02, 0)
+		mLayout.Parent = mvpRow
+
+		for _, cardData in ipairs(data.MVPCards) do
+			local mc = Instance.new("Frame")
+			mc.Size = UDim2.new(0.32, 0, 1, 0)
+			styleFrame(mc, COL_CARD, 8, COL_GOLD)
+			mc.Parent = mvpRow
+			local aLbl = makeLabel(mc, cardData.Award or "MVP", UDim2.new(1, -8, 0, 24), UDim2.new(0, 4, 0, 6), 11, COL_GOLD, Enum.TextXAlignment.Center)
+			aLbl.TextScaled = true
+			local pLbl = makeLabel(mc, cardData.Player or "-", UDim2.new(1, -8, 0, 26), UDim2.new(0, 4, 0, 32), 13, COL_TEXT, Enum.TextXAlignment.Center)
+			pLbl.TextScaled = true
+			local vLbl = makeLabel(mc, cardData.Value or "", UDim2.new(1, -8, 0, 22), UDim2.new(0, 4, 0, 62), 11, COL_CYAN, Enum.TextXAlignment.Center)
+			vLbl.TextScaled = true
+		end
 	end
 
-	makeBtn(resultsRoot, "REINTENTAR", UDim2.new(0, 190, 0, 44), UDim2.new(0, 36, 1, -68), Color3.fromRGB(52, 148, 88), function()
+	if data.EndlessUnlocked then
+		makeLabel(resultsRoot, "MODO INFINITO DESBLOQUEADO!", UDim2.new(1, -24, 0, 24), UDim2.new(0, 12, 0, 272), 14, COL_GREEN, Enum.TextXAlignment.Center)
+	end
+
+	makeBtn(resultsRoot, "REINTENTAR", UDim2.new(0.44, 0, 0, 42), UDim2.new(0.04, 0, 1, -56), Color3.fromRGB(52, 148, 88), function()
 		resultsRoot.Visible = false
 		RequestAction:FireServer("RetryMatch", {})
 	end)
-	makeBtn(resultsRoot, "VOLVER AL LOBBY", UDim2.new(0, 190, 0, 44), UDim2.new(1, -226, 1, -68), COL_CARD, function()
+	makeBtn(resultsRoot, "VOLVER AL LOBBY", UDim2.new(0.44, 0, 0, 42), UDim2.new(0.52, 0, 1, -56), COL_CARD, function()
 		resultsRoot.Visible = false
 		RequestAction:FireServer("ReturnLobby", {})
 	end)
@@ -2962,6 +3037,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	-- Ready up (G)
 	elseif input.KeyCode == Enum.KeyCode.G then
 		RequestAction:FireServer("ToggleReady", {})
+	-- Victory Emote (V)
+	elseif input.KeyCode == Enum.KeyCode.V then
+		RequestAction:FireServer("VictoryEmote", {})
 	-- Ping Danger (Z) / Help (X)
 	elseif input.KeyCode == Enum.KeyCode.Z or input.KeyCode == Enum.KeyCode.X then
 		local hrp = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -5085,6 +5163,102 @@ return CombosConfig
 						<UniqueId name="UniqueId">65c1ccf08c98cb480b2b7d5a00000ad0</UniqueId>
 					</Properties>
 				</Item>
+				<Item class="ModuleScript" referent="RBXBD0EDAF1FD24477CA5D16371DB5E94E1">
+					<Properties>
+						<Content name="LinkedSource"><null></null></Content>
+						<ProtectedString name="Source"><![CDATA[--!strict
+-- Riftbound: Tactical Wave Mutators (Replayability & Co-op Chaos)
+
+local MutatorsConfig = {}
+
+export type MutatorDef = {
+	Id: string,
+	Name: string,
+	ShortName: string,
+	Description: string,
+	AccentColor: Color3,
+	Gravity: number?,
+	GoldMult: number?,
+	EnemyHpMult: number?,
+	EnemySpeedMult: number?,
+	TrapCooldownMult: number?,
+	VolatileExplosionDamage: number?,
+	VolatileExplosionRadius: number?,
+	CoinBonusMult: number?,
+}
+
+MutatorsConfig.Order = {
+	"None",
+	"DoubleGold",
+	"LowGravity",
+	"VolatileEnemies",
+	"TurboWaves",
+}
+
+MutatorsConfig.Items = {
+	None = {
+		Id = "None",
+		Name = "Estandar",
+		ShortName = "ESTANDAR",
+		Description = "Reglas clasicas equilibradas de RIFTBOUND.",
+		AccentColor = Color3.fromRGB(168, 162, 188),
+		CoinBonusMult = 1.0,
+	},
+	DoubleGold = {
+		Id = "DoubleGold",
+		Name = "Fiebre del Oro",
+		ShortName = "ORO x2",
+		Description = "+100% oro por bajas para construir fortalezas masivas, pero enemigos +25% vida.",
+		AccentColor = Color3.fromRGB(245, 198, 88),
+		GoldMult = 2.0,
+		EnemyHpMult = 1.25,
+		CoinBonusMult = 1.15,
+	},
+	LowGravity = {
+		Id = "LowGravity",
+		Name = "Gravedad de Grieta",
+		ShortName = "GRAV BAJA",
+		Description = "Gravedad lunar (75): saltos acrobaticos y empujes de trampas potenciados (+15% monedas).",
+		AccentColor = Color3.fromRGB(130, 215, 255),
+		Gravity = 75,
+		CoinBonusMult = 1.15,
+	},
+	VolatileEnemies = {
+		Id = "VolatileEnemies",
+		Name = "Horda Volatil",
+		ShortName = "VOLATIL",
+		Description = "Los enemigos estallan al morir danando a otros enemigos cercanos en 9 studs (+20% monedas).",
+		AccentColor = Color3.fromRGB(255, 115, 55),
+		VolatileExplosionDamage = 48,
+		VolatileExplosionRadius = 9.5,
+		CoinBonusMult = 1.20,
+	},
+	TurboWaves = {
+		Id = "TurboWaves",
+		Name = "Ritmo Frenetico",
+		ShortName = "TURBO",
+		Description = "Enemigos +20% velocidad, trampas recargan 25% mas rapido (+25% monedas).",
+		AccentColor = Color3.fromRGB(215, 115, 255),
+		EnemySpeedMult = 1.20,
+		TrapCooldownMult = 0.75,
+		CoinBonusMult = 1.25,
+	},
+}
+
+return MutatorsConfig
+]]></ProtectedString>
+						<string name="ScriptGuid">{8B8D0559-1D2D-4FC4-8BD6-6AA966708217}</string>
+						<BinaryString name="AttributesSerialize"></BinaryString>
+						<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+						<bool name="DefinesCapabilities">false</bool>
+						<UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+						<string name="Name">MutatorsConfig</string>
+						<BinaryString name="SerializedOverrides"></BinaryString>
+						<int64 name="SourceAssetId">-1</int64>
+						<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
+						<UniqueId name="UniqueId">65c1ccf08c98cb480b2b7d5a000034b8</UniqueId>
+					</Properties>
+				</Item>
 			</Item>
 			<Item class="Folder" referent="RBX9BA8D1FA9F054DF79B1B918F8F8E53DC">
 				<Properties>
@@ -5774,6 +5948,21 @@ function ProgressionService.UpdateSettings(userId: number, settingsPatch: { [str
 		profile.Settings.SFXVolume = math.clamp(settingsPatch.SFXVolume, 0, 1)
 	end
 	PlayerDataService.MarkDirty(userId)
+end
+
+function ProgressionService.EquipTitle(userId: number, titleName: string): (boolean, string)
+	local profile = PlayerDataService.GetProfile(userId)
+	if not profile then
+		return false, "Perfil no cargado"
+	end
+	for _, t in ipairs(profile.Titles or {}) do
+		if t == titleName then
+			profile.EquippedTitle = titleName
+			PlayerDataService.MarkDirty(userId)
+			return true, "Titulo equipado: " .. titleName
+		end
+	end
+	return false, "Titulo no desbloqueado"
 end
 
 function ProgressionService.ClaimDailyReward(userId: number): (boolean, string, number)
@@ -7238,11 +7427,14 @@ local nextId = 0
 -- External hooks injected by MatchService / TrapService / CombatService to avoid circular requires
 EnemyService.OnCoreReached = nil :: ((coreDamage: number, enemyName: string) -> ())?
 EnemyService.OnEnemyKilled = nil :: ((enemy: EnemyInstance, killerUserId: number?, sourceType: string) -> ())?
+EnemyService.OnEnemyDamaged = nil :: ((enemy: EnemyInstance, amount: number, sourceUserId: number?, sourceType: string) -> ())?
 EnemyService.OnDamagePlayer = nil :: ((player: Player, amount: number, sourcePos: Vector3) -> ())?
 EnemyService.GetDestructibleTraps = nil :: (() -> { any })?
 EnemyService.DamageTrap = nil :: ((trapId: string, amount: number) -> ())?
 EnemyService.GetAmpMultiplierAt = nil :: ((pos: Vector3) -> number)?
 EnemyService.OnBossSummon = nil :: ((pos: Vector3) -> ())?
+EnemyService.GetGoldMultiplier = function(): number return 1.0 end
+EnemyService.GetVolatileConfig = function(): (number, number) return 0, 0 end
 
 local function makeLimb(parent: Instance, name: string, size: Vector3, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -7568,6 +7760,9 @@ function EnemyService.DamageEnemy(
 	if sourceUserId then
 		e.RecentDamagers[sourceUserId] = os.clock()
 	end
+	if EnemyService.OnEnemyDamaged then
+		EnemyService.OnEnemyDamaged(e, finalDmg, sourceUserId, sourceType)
+	end
 
 	-- Update overhead HP bar
 	if e.HpBarFill then
@@ -7620,8 +7815,19 @@ function EnemyService._KillEnemy(e: EnemyInstance, killerUserId: number?, source
 		end
 	end
 
-	-- Economy distribution (50% killer/assisters + 50% active team)
-	EconomyService.DistributeKillBounty(e.GoldReward, killerUserId, assisters)
+	-- Economy distribution (50% killer/assisters + 50% active team, scaled by Mutator gold mult)
+	local goldMult = EnemyService.GetGoldMultiplier()
+	EconomyService.DistributeKillBounty(math.floor(e.GoldReward * goldMult), killerUserId, assisters)
+
+	-- Volatile Enemies Mutator: explode on death damaging nearby enemies!
+	local volDmg, volRad = EnemyService.GetVolatileConfig()
+	if volDmg > 0 and volRad > 0 and e.Root then
+		for _, other in ipairs(enemyList) do
+			if other.Alive and other.Id ~= e.Id and (other.Root.Position - e.Root.Position).Magnitude <= volRad then
+				EnemyService.DamageEnemy(other.Id, volDmg, "Fire", killerUserId, "Combo", nil, true)
+			end
+		end
+	end
 
 	-- Stats & Achievements
 	if killerUserId then
@@ -7986,6 +8192,10 @@ end
 
 TrapService.IsBuildAllowed = function(): boolean
 	return true
+end
+
+TrapService.GetCooldownMultiplier = function(): number
+	return 1.0
 end
 
 local function makePart(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, canCollide: boolean?): Part
@@ -8469,7 +8679,7 @@ function TrapService._TickAll()
 		end
 
 		-- Activate trap!
-		tr.CooldownUntil = now + tierCfg.Cooldown
+		tr.CooldownUntil = now + (tierCfg.Cooldown * TrapService.GetCooldownMultiplier())
 		TrapService._AnimateTrap(tr)
 
 		local sourceType = "Trap" .. tr.Surface
@@ -9376,7 +9586,7 @@ function WaveService.GetWavePreview(mapId: string, waveNum: number, isEndless: b
 	return out
 end
 
-function WaveService.StartWave(mapId: string, waveNum: number, difficulty: string, isEndless: boolean)
+function WaveService.StartWave(mapId: string, waveNum: number, difficulty: string, isEndless: boolean, mutatorHpMult: number?, mutatorSpdMult: number?)
 	local mapDef = MapsConfig.Items[mapId]
 	if not mapDef then
 		return
@@ -9388,9 +9598,9 @@ function WaveService.StartWave(mapId: string, waveNum: number, difficulty: strin
 	local pCount = math.clamp(#Players:GetPlayers(), 1, 4)
 	local pScale = GameConfig.PLAYER_SCALING[pCount] or GameConfig.PLAYER_SCALING[1]
 
-	local hpMult = diffCfg.HpMult * pScale.HpMult
+	local hpMult = diffCfg.HpMult * pScale.HpMult * (mutatorHpMult or 1.0)
 	local dmgMult = diffCfg.DamageMult
-	local spdMult = diffCfg.SpeedMult
+	local spdMult = diffCfg.SpeedMult * (mutatorSpdMult or 1.0)
 	local countMult = diffCfg.CountMult * pScale.CountMult
 
 	if isEndless then
@@ -9464,6 +9674,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Riftbound.Config.GameConfig)
 local MapsConfig = require(ReplicatedStorage.Riftbound.Config.MapsConfig)
 local WeaponsConfig = require(ReplicatedStorage.Riftbound.Config.WeaponsConfig)
+local MutatorsConfig = require(ReplicatedStorage.Riftbound.Config.MutatorsConfig)
 
 local PlayerDataService = require(script.Parent.PlayerDataService)
 local ProgressionService = require(script.Parent.ProgressionService)
@@ -9485,6 +9696,7 @@ local matchState = GameConfig.STATES.Lobby
 local selectedMapId = "TheGate"
 local selectedDifficulty = "Normal"
 local selectedEndless = false
+local selectedMutatorId = "None"
 
 local matchId = ""
 local currentWave = 0
@@ -9496,9 +9708,50 @@ local maxGroupSizeInMatch = 1
 local securedEndlessCoins: { [number]: number } = {}
 local readyPlayers: { [number]: boolean } = {}
 local extractVotes: { [number]: boolean } = {} -- true = extract, false = continue
-local matchStatsByPlayer: { [number]: { Kills: number, TrapKills: number, Combos: number } } = {}
+local matchStatsByPlayer: { [number]: { Kills: number, TrapKills: number, Combos: number, Damage: number } } = {}
 local killStreaks: { [number]: { Count: number, LastKill: number } } = {}
 local loopToken = 0
+
+function MatchService.ApplyOverheadTitle(player: Player)
+	local char = player.Character
+	local head = char and char:FindFirstChild("Head") :: BasePart?
+	if not head then return end
+	local old = head:FindFirstChild("RiftTitleTag")
+	if old then old:Destroy() end
+
+	local prof = PlayerDataService.GetProfile(player.UserId)
+	local titleStr = if prof and prof.EquippedTitle then prof.EquippedTitle else "Novato"
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "RiftTitleTag"
+	bb.Size = UDim2.new(0, 190, 0, 38)
+	bb.StudsOffset = Vector3.new(0, 2.7, 0)
+	bb.AlwaysOnTop = false
+	bb.MaxDistance = 75
+	bb.Adornee = head
+	bb.Parent = head
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, 0, 0.5, 0)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.GothamBlack
+	titleLbl.TextSize = 13
+	titleLbl.TextColor3 = Color3.fromRGB(245, 198, 88)
+	titleLbl.TextStrokeTransparency = 0.25
+	titleLbl.Text = "[" .. string.upper(titleStr) .. "]"
+	titleLbl.Parent = bb
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Size = UDim2.new(1, 0, 0.5, 0)
+	nameLbl.Position = UDim2.fromScale(0, 0.5)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Font = Enum.Font.GothamBold
+	nameLbl.TextSize = 12
+	nameLbl.TextColor3 = Color3.fromRGB(235, 240, 255)
+	nameLbl.TextStrokeTransparency = 0.35
+	nameLbl.Text = player.Name
+	nameLbl.Parent = bb
+end
 
 local function getHostUserId(): number?
 	local list = Players:GetPlayers()
@@ -9520,6 +9773,35 @@ function MatchService.Init()
 		return matchState == GameConfig.STATES.Preparation
 			or matchState == GameConfig.STATES.WaveActive
 			or matchState == GameConfig.STATES.Intermission
+	end
+
+	TrapService.GetCooldownMultiplier = function(): number
+		local mut = MutatorsConfig.Items[selectedMutatorId]
+		return if mut and mut.TrapCooldownMult then mut.TrapCooldownMult else 1.0
+	end
+
+	EnemyService.GetGoldMultiplier = function(): number
+		local mut = MutatorsConfig.Items[selectedMutatorId]
+		return if mut and mut.GoldMult then mut.GoldMult else 1.0
+	end
+
+	EnemyService.GetVolatileConfig = function(): (number, number)
+		local mut = MutatorsConfig.Items[selectedMutatorId]
+		if mut and mut.VolatileExplosionDamage and mut.VolatileExplosionRadius then
+			return mut.VolatileExplosionDamage, mut.VolatileExplosionRadius
+		end
+		return 0, 0
+	end
+
+	EnemyService.OnEnemyDamaged = function(_enemy: any, amount: number, sourceUserId: number?, _sourceType: string)
+		if sourceUserId then
+			local st = matchStatsByPlayer[sourceUserId]
+			if not st then
+				st = { Kills = 0, TrapKills = 0, Combos = 0, Damage = 0 }
+				matchStatsByPlayer[sourceUserId] = st
+			end
+			st.Damage += amount
+		end
 	end
 
 	CombatService.IsCombatAllowed = function(): boolean
@@ -9564,7 +9846,7 @@ function MatchService.Init()
 		if killerUserId then
 			local st = matchStatsByPlayer[killerUserId]
 			if not st then
-				st = { Kills = 0, TrapKills = 0, Combos = 0 }
+				st = { Kills = 0, TrapKills = 0, Combos = 0, Damage = 0 }
 				matchStatsByPlayer[killerUserId] = st
 			end
 			st.Kills += 1
@@ -9714,6 +9996,7 @@ function MatchService.GetSnapshot(): { [string]: any }
 		MapId = selectedMapId,
 		Difficulty = selectedDifficulty,
 		IsEndless = selectedEndless,
+		MutatorId = selectedMutatorId,
 		HostUserId = getHostUserId(),
 		Wave = currentWave,
 		TotalWaves = if selectedEndless then 0 else totalWaves,
@@ -9764,6 +10047,22 @@ function MatchService.SelectDifficulty(player: Player, diff: string): (boolean, 
 	selectedDifficulty = diff
 	MatchService.BroadcastState()
 	return true, "Dificultad: " .. GameConfig.DIFFICULTIES[diff].Name
+end
+
+function MatchService.SelectMutator(player: Player, mutatorId: string): (boolean, string)
+	if matchState ~= GameConfig.STATES.Lobby then
+		return false, "Solo en el Lobby"
+	end
+	if player.UserId ~= getHostUserId() then
+		return false, "Solo el anfitrion puede cambiar el mutador"
+	end
+	local def = MutatorsConfig.Items[mutatorId]
+	if not def then
+		return false, "Mutador invalido"
+	end
+	selectedMutatorId = mutatorId
+	MatchService.BroadcastState()
+	return true, "Mutador: " .. def.Name
 end
 
 function MatchService.SelectMode(player: Player, isEndless: boolean): (boolean, string)
@@ -9877,6 +10176,10 @@ function MatchService.StartMatch(requester: Player): (boolean, string)
 	local mapDef = MapsConfig.Items[selectedMapId] or MapsConfig.Items.TheGate
 	MapService.LoadMap(mapDef.Id)
 
+	-- Apply Mutator world gravity
+	local mut = MutatorsConfig.Items[selectedMutatorId] or MutatorsConfig.Items.None
+	workspace.Gravity = mut.Gravity or 196.2
+
 	local diffCfg = GameConfig.DIFFICULTIES[selectedDifficulty] or GameConfig.DIFFICULTIES.Normal
 	matchId = string.format("%s_%d_%d", mapDef.Id, os.time(), math.random(1000, 9999))
 	currentWave = 0
@@ -9918,7 +10221,8 @@ function MatchService._RunMatchLoop(myToken: number)
 		currentWave += 1
 		readyPlayers = {}
 		matchState = GameConfig.STATES.WaveActive
-		WaveService.StartWave(selectedMapId, currentWave, selectedDifficulty, selectedEndless)
+		local mut = MutatorsConfig.Items[selectedMutatorId] or MutatorsConfig.Items.None
+		WaveService.StartWave(selectedMapId, currentWave, selectedDifficulty, selectedEndless, mut.EnemyHpMult, mut.EnemySpeedMult)
 		MatchService.BroadcastState()
 
 		-- Wait until all pending enemies spawned and all alive enemies are cleared
@@ -10020,7 +10324,26 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 	MatchService.BroadcastState()
 
 	local coreRatio = coreHp / math.max(1, maxCoreHp)
+	local mut = MutatorsConfig.Items[selectedMutatorId] or MutatorsConfig.Items.None
 	local resultsByPlayer: { [number]: any } = {}
+
+	-- Compute Shareable MVP Awards across the squad!
+	local topDmgName, topDmgVal = "-", 0
+	local topTrapName, topTrapVal = "-", 0
+	local topKillName, topKillVal = "-", 0
+	for _, pl in ipairs(Players:GetPlayers()) do
+		local st = matchStatsByPlayer[pl.UserId]
+		if st then
+			if st.Damage >= topDmgVal then topDmgVal = st.Damage; topDmgName = pl.Name end
+			if st.TrapKills >= topTrapVal then topTrapVal = st.TrapKills; topTrapName = pl.Name end
+			if st.Kills >= topKillVal then topKillVal = st.Kills; topKillName = pl.Name end
+		end
+	end
+	local mvpCards = {
+		{ Award = "DESTRUCTOR", Player = topDmgName, Value = tostring(topDmgVal) .. " Dano" },
+		{ Award = "ARQUITECTO LETAL", Player = topTrapName, Value = tostring(topTrapVal) .. " Bajas Trampa" },
+		{ Award = "SEGADOR", Player = topKillName, Value = tostring(topKillVal) .. " Bajas" },
+	}
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		local uid = p.UserId
@@ -10030,11 +10353,12 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 
 		if victory and not selectedEndless then
 			local c, st, endUnl = ProgressionService.RecordCampaignVictory(uid, selectedMapId, selectedDifficulty, coreRatio, matchId)
-			-- Co-op Squad Shareable Hook: +25% bonus coins when playing with 2+ players!
-			if maxGroupSizeInMatch >= 2 and c > 0 then
-				local coopBonus = math.floor(c * 0.25)
-				if ProgressionService.AddCoins(uid, coopBonus, matchId .. "_coop_" .. tostring(uid)) then
-					c += coopBonus
+			-- Mutator & Co-op Squad Bonus Coins
+			local bonusRatio = ((mut.CoinBonusMult or 1.0) - 1.0) + (if maxGroupSizeInMatch >= 2 then 0.25 else 0)
+			if bonusRatio > 0 and c > 0 then
+				local extra = math.floor(c * bonusRatio)
+				if ProgressionService.AddCoins(uid, extra, matchId .. "_bonus_" .. tostring(uid)) then
+					c += extra
 				end
 			end
 			coinsEarned += c
@@ -10068,12 +10392,13 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 			coinsEarned += ProgressionService.RecordDefeatReward(uid, selectedMapId, selectedDifficulty, currentWave, matchId)
 		end
 
-		local pStats = matchStatsByPlayer[uid] or { Kills = 0, TrapKills = 0, Combos = 0 }
+		local pStats = matchStatsByPlayer[uid] or { Kills = 0, TrapKills = 0, Combos = 0, Damage = 0 }
 		resultsByPlayer[uid] = {
 			Victory = victory,
 			Reason = reason,
 			MapId = selectedMapId,
 			Difficulty = selectedDifficulty,
+			MutatorId = selectedMutatorId,
 			IsEndless = selectedEndless,
 			WaveReached = currentWave,
 			Stars = stars,
@@ -10081,6 +10406,8 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 			EndlessUnlocked = endlessNowUnlocked,
 			Kills = pStats.Kills,
 			TrapKills = pStats.TrapKills,
+			Damage = pStats.Damage,
+			MVPCards = mvpCards,
 			Profile = PlayerDataService.GetProfile(uid),
 		}
 		StateSync:FireClient(p, "MatchResults", resultsByPlayer[uid])
@@ -10100,6 +10427,7 @@ function MatchService.ReturnToLobby()
 	TrapService.ClearAll()
 	StatusEffectService.ClearAll()
 	MapService.UnloadMap()
+	workspace.Gravity = 196.2
 
 	readyPlayers = {}
 	matchState = GameConfig.STATES.Lobby
@@ -10128,6 +10456,7 @@ function MatchService.OnPlayerAdded(player: Player)
 				hrp.CFrame = CFrame.new(MapService.GetPlayerMatchSpawn(1))
 			end
 		end
+		MatchService.ApplyOverheadTitle(player)
 	end)
 	MatchService.BroadcastState()
 end
@@ -10299,6 +10628,37 @@ RequestAction.OnServerEvent:Connect(function(player: Player, action: any, payloa
 		if type(payload.Difficulty) == "string" then
 			local ok, msg = MatchService.SelectDifficulty(player, payload.Difficulty)
 			sendToast(player, ok, msg)
+		end
+
+	elseif action == "SelectMutator" then
+		if not allowAction(uid, "Lobby", 0.2) then return end
+		if type(payload.MutatorId) == "string" then
+			local ok, msg = MatchService.SelectMutator(player, payload.MutatorId)
+			sendToast(player, ok, msg)
+		end
+
+	elseif action == "EquipTitle" then
+		if not allowAction(uid, "Title", 0.3) then return end
+		if type(payload.Title) == "string" then
+			local ok, msg = ProgressionService.EquipTitle(uid, payload.Title)
+			if ok then MatchService.ApplyOverheadTitle(player) end
+			sendProfile(player)
+			sendToast(player, ok, msg)
+		end
+
+	elseif action == "VictoryEmote" then
+		if not allowAction(uid, "Emote", 2.5) then return end
+		local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if hrp then
+			local CombatFX = Remotes:FindFirstChild("CombatFX") :: RemoteEvent?
+			if CombatFX then
+				CombatFX:FireAllClients("ComboTrigger", {
+					ComboId = "Emote",
+					DisplayName = player.Name .. " CELEBRA LA VICTORIA!",
+					Position = hrp.Position,
+					Color = Color3.fromRGB(245, 198, 88),
+				})
+			end
 		end
 
 	elseif action == "SelectMode" then

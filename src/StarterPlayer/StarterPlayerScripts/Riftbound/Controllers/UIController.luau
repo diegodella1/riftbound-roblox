@@ -12,6 +12,7 @@ local MapsConfig = require(ReplicatedStorage.Riftbound.Config.MapsConfig)
 local WeaponsConfig = require(ReplicatedStorage.Riftbound.Config.WeaponsConfig)
 local TrapsConfig = require(ReplicatedStorage.Riftbound.Config.TrapsConfig)
 local AchievementsConfig = require(ReplicatedStorage.Riftbound.Config.AchievementsConfig)
+local MutatorsConfig = require(ReplicatedStorage.Riftbound.Config.MutatorsConfig)
 local AudioController = require(script.Parent.AudioController)
 
 local UIController = {}
@@ -346,6 +347,23 @@ function UIController._RefreshLobbyContent()
 		end)
 		inviteBtn.TextScaled = true
 
+		-- Tactical Wave Mutator Selector Row
+		local curMutId = matchState.MutatorId or "None"
+		local curMut = MutatorsConfig.Items[curMutId] or MutatorsConfig.Items.None
+		local mutBar = Instance.new("Frame")
+		mutBar.Size = UDim2.new(1, -8, 0, 52)
+		styleFrame(mutBar, COL_PANEL, 10, curMut.AccentColor)
+		mutBar.Parent = lobbyContent
+
+		makeLabel(mutBar, "MUTADOR: " .. curMut.Name, UDim2.new(0.62, 0, 0, 20), UDim2.new(0, 10, 0, 4), 13, curMut.AccentColor)
+		makeLabel(mutBar, curMut.Description, UDim2.new(0.64, 0, 0, 24), UDim2.new(0, 10, 0, 24), 10, COL_MUTED)
+		local mutBtn = makeBtn(mutBar, "CAMBIAR MUTADOR", UDim2.new(0.32, 0, 0, 34), UDim2.new(0.66, 0, 0, 9), COL_CARD, function()
+			local idx = table.find(MutatorsConfig.Order, curMutId) or 1
+			local nextIdx = (idx % #MutatorsConfig.Order) + 1
+			RequestAction:FireServer("SelectMutator", { MutatorId = MutatorsConfig.Order[nextIdx] })
+		end)
+		mutBtn.TextScaled = true
+
 		-- 5 Maps Cards (responsive: text top, button bottom-right with zero overlap!)
 		for _, mapId in ipairs(MapsConfig.Order) do
 			local mDef = MapsConfig.Items[mapId]
@@ -452,9 +470,33 @@ function UIController._RefreshLobbyContent()
 		end
 
 	elseif activeLobbyTab == "Records" then
-		makeLabel(lobbyContent, string.format("Bajas totales: %d | Bajas por trampas: %d | Combos: %d | Reanimaciones: %d",
+		makeLabel(lobbyContent, string.format("Bajas: %d | Trampas: %d | Combos: %d | Reanimaciones: %d",
 			profile.Stats.TotalKills or 0, profile.Stats.TrapKills or 0, profile.Stats.CombosTriggered or 0, profile.Stats.Revives or 0),
-			UDim2.new(1, -8, 0, 32), UDim2.new(), 15, COL_GOLD)
+			UDim2.new(1, -8, 0, 28), UDim2.new(), 13, COL_GOLD)
+
+		-- Overhead Title Picker
+		local titleBox = Instance.new("Frame")
+		titleBox.Size = UDim2.new(1, -8, 0, 68)
+		styleFrame(titleBox, COL_PANEL, 10, COL_GOLD)
+		titleBox.Parent = lobbyContent
+		makeLabel(titleBox, "TITULO EQUIPADO: [" .. tostring(profile.EquippedTitle or "Novato") .. "]", UDim2.new(1, -20, 0, 22), UDim2.new(0, 10, 0, 6), 13, COL_GOLD)
+		local tRow = Instance.new("Frame")
+		tRow.Size = UDim2.new(1, -20, 0, 30)
+		tRow.Position = UDim2.new(0, 10, 0, 32)
+		tRow.BackgroundTransparency = 1
+		tRow.Parent = titleBox
+		local tLayout = Instance.new("UIListLayout")
+		tLayout.FillDirection = Enum.FillDirection.Horizontal
+		tLayout.Padding = UDim.new(0, 6)
+		tLayout.Parent = tRow
+		for _, titleName in ipairs(profile.Titles or { "Novato" }) do
+			local active = profile.EquippedTitle == titleName
+			local tb = makeBtn(tRow, titleName, UDim2.new(0, 105, 1, 0), UDim2.new(), if active then Color3.fromRGB(52, 138, 88) else COL_CARD, function()
+				RequestAction:FireServer("EquipTitle", { Title = titleName })
+			end)
+			tb.TextScaled = true
+		end
+
 		local anyRec = false
 		for k, v in pairs(profile.Records) do
 			anyRec = true
@@ -645,33 +687,66 @@ end
 
 function UIController._BuildResults()
 	resultsRoot = Instance.new("Frame")
-	resultsRoot.Size = UDim2.new(0, 480, 0, 360)
-	resultsRoot.Position = UDim2.new(0.5, -240, 0.5, -180)
+	resultsRoot.Size = UDim2.new(0.92, 0, 0, 410)
+	resultsRoot.Position = UDim2.new(0.04, 0, 0.5, -205)
 	styleFrame(resultsRoot, COL_BG, 14, COL_GOLD)
 	resultsRoot.Visible = false
 	resultsRoot.Parent = screenGui
+	local cap = Instance.new("UISizeConstraint")
+	cap.MaxSize = Vector2.new(540, 410)
+	cap.Parent = resultsRoot
 end
 
 function UIController.ShowResults(data: any)
 	resultsRoot:ClearAllChildren()
+	local cap = Instance.new("UISizeConstraint")
+	cap.MaxSize = Vector2.new(540, 410)
+	cap.Parent = resultsRoot
+
 	local vic = data.Victory == true
-	makeLabel(resultsRoot, if vic then "VICTORIA!" else "DERROTA", UDim2.new(1, 0, 0, 46), UDim2.new(0, 0, 0, 16), 30, if vic then COL_GOLD else COL_CRIMSON, Enum.TextXAlignment.Center)
-	makeLabel(resultsRoot, data.Reason or "", UDim2.new(1, -40, 0, 26), UDim2.new(0, 20, 0, 62), 14, COL_MUTED, Enum.TextXAlignment.Center)
+	makeLabel(resultsRoot, if vic then "VICTORIA!" else "DERROTA", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 12), 28, if vic then COL_GOLD else COL_CRIMSON, Enum.TextXAlignment.Center)
+	makeLabel(resultsRoot, data.Reason or "", UDim2.new(1, -24, 0, 22), UDim2.new(0, 12, 0, 52), 13, COL_MUTED, Enum.TextXAlignment.Center)
 
 	local starText = if vic and not data.IsEndless then ("Estrellas: " .. string.rep("*", data.Stars or 0) .. string.rep("-", 3 - (data.Stars or 0))) else ("Oleada alcanzada: " .. tostring(data.WaveReached or 0))
-	makeLabel(resultsRoot, starText, UDim2.new(1, -40, 0, 28), UDim2.new(0, 20, 0, 102), 18, COL_GOLD, Enum.TextXAlignment.Center)
-	makeLabel(resultsRoot, "Monedas ganadas: +" .. tostring(data.CoinsEarned or 0), UDim2.new(1, -40, 0, 26), UDim2.new(0, 20, 0, 138), 16, COL_GREEN, Enum.TextXAlignment.Center)
-	makeLabel(resultsRoot, string.format("Bajas: %d  |  Bajas por Trampas: %d", data.Kills or 0, data.TrapKills or 0), UDim2.new(1, -40, 0, 26), UDim2.new(0, 20, 0, 174), 14, COL_TEXT, Enum.TextXAlignment.Center)
+	makeLabel(resultsRoot, starText .. "  |  +" .. tostring(data.CoinsEarned or 0) .. " Monedas", UDim2.new(1, -24, 0, 26), UDim2.new(0, 12, 0, 80), 15, COL_GOLD, Enum.TextXAlignment.Center)
+	makeLabel(resultsRoot, string.format("Dano: %d  |  Bajas: %d  |  Trampas: %d", data.Damage or 0, data.Kills or 0, data.TrapKills or 0), UDim2.new(1, -24, 0, 22), UDim2.new(0, 12, 0, 110), 13, COL_TEXT, Enum.TextXAlignment.Center)
 
-	if data.EndlessUnlocked then
-		makeLabel(resultsRoot, "MODO INFINITO DESBLOQUEADO!", UDim2.new(1, -40, 0, 26), UDim2.new(0, 20, 0, 210), 15, COL_CYAN, Enum.TextXAlignment.Center)
+	-- Shareable MVP Cards Row!
+	if type(data.MVPCards) == "table" and #data.MVPCards > 0 then
+		makeLabel(resultsRoot, "TARJETAS MVP DEL ESCUADRON", UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 0, 142), 12, COL_CYAN, Enum.TextXAlignment.Center)
+		local mvpRow = Instance.new("Frame")
+		mvpRow.Size = UDim2.new(0.94, 0, 0, 92)
+		mvpRow.Position = UDim2.new(0.03, 0, 0, 166)
+		mvpRow.BackgroundTransparency = 1
+		mvpRow.Parent = resultsRoot
+		local mLayout = Instance.new("UIListLayout")
+		mLayout.FillDirection = Enum.FillDirection.Horizontal
+		mLayout.Padding = UDim.new(0.02, 0)
+		mLayout.Parent = mvpRow
+
+		for _, cardData in ipairs(data.MVPCards) do
+			local mc = Instance.new("Frame")
+			mc.Size = UDim2.new(0.32, 0, 1, 0)
+			styleFrame(mc, COL_CARD, 8, COL_GOLD)
+			mc.Parent = mvpRow
+			local aLbl = makeLabel(mc, cardData.Award or "MVP", UDim2.new(1, -8, 0, 24), UDim2.new(0, 4, 0, 6), 11, COL_GOLD, Enum.TextXAlignment.Center)
+			aLbl.TextScaled = true
+			local pLbl = makeLabel(mc, cardData.Player or "-", UDim2.new(1, -8, 0, 26), UDim2.new(0, 4, 0, 32), 13, COL_TEXT, Enum.TextXAlignment.Center)
+			pLbl.TextScaled = true
+			local vLbl = makeLabel(mc, cardData.Value or "", UDim2.new(1, -8, 0, 22), UDim2.new(0, 4, 0, 62), 11, COL_CYAN, Enum.TextXAlignment.Center)
+			vLbl.TextScaled = true
+		end
 	end
 
-	makeBtn(resultsRoot, "REINTENTAR", UDim2.new(0, 190, 0, 44), UDim2.new(0, 36, 1, -68), Color3.fromRGB(52, 148, 88), function()
+	if data.EndlessUnlocked then
+		makeLabel(resultsRoot, "MODO INFINITO DESBLOQUEADO!", UDim2.new(1, -24, 0, 24), UDim2.new(0, 12, 0, 272), 14, COL_GREEN, Enum.TextXAlignment.Center)
+	end
+
+	makeBtn(resultsRoot, "REINTENTAR", UDim2.new(0.44, 0, 0, 42), UDim2.new(0.04, 0, 1, -56), Color3.fromRGB(52, 148, 88), function()
 		resultsRoot.Visible = false
 		RequestAction:FireServer("RetryMatch", {})
 	end)
-	makeBtn(resultsRoot, "VOLVER AL LOBBY", UDim2.new(0, 190, 0, 44), UDim2.new(1, -226, 1, -68), COL_CARD, function()
+	makeBtn(resultsRoot, "VOLVER AL LOBBY", UDim2.new(0.44, 0, 0, 42), UDim2.new(0.52, 0, 1, -56), COL_CARD, function()
 		resultsRoot.Visible = false
 		RequestAction:FireServer("ReturnLobby", {})
 	end)
