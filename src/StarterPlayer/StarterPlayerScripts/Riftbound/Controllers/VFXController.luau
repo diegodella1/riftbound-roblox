@@ -17,6 +17,7 @@ local localPlayer = Players.LocalPlayer
 
 VFXController.OnComboBanner = nil :: ((text: string, color: Color3) -> ())?
 VFXController.OnCameraShake = nil :: ((intensity: number) -> ())?
+VFXController.OnHitMarker = nil :: ((isCrit: boolean) -> ())?
 
 function VFXController.Init()
 	vfxFolder = Workspace:WaitForChild("RiftboundVFX") :: Folder
@@ -142,6 +143,9 @@ function VFXController.HandleEvent(kind: string, data: any)
 
 	if kind == "HitConfirm" then
 		spawnDamageNumber(data.Position, data.Damage or 0, data.Element or "Physical", data.IsCrit == true)
+		if VFXController.OnHitMarker then
+			VFXController.OnHitMarker(data.IsCrit == true)
+		end
 
 	elseif kind == "ComboTrigger" then
 		spawnRing(data.Position, 9, data.Color or Color3.fromRGB(255, 190, 75), 0.55, true)

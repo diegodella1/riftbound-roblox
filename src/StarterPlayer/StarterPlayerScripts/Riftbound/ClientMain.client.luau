@@ -40,6 +40,9 @@ end
 VFXController.OnCameraShake = function(intensity: number)
 	CameraController.AddShake(intensity)
 end
+VFXController.OnHitMarker = function(isCrit: boolean)
+	UIController.FlashHitmarker(isCrit)
+end
 BuildController.OnInspectTrap = function(info: any)
 	UIController.ShowTrapInspect(info)
 end
@@ -61,6 +64,7 @@ UIController.OnSelectWeaponSlot = function(slotIdx: number)
 	activeWeaponSlot = slotIdx
 	local wid = profile.EquippedWeapons[slotIdx] or "Sword"
 	CombatController.SetEquippedWeapon(slotIdx, wid)
+	UIController.SetActiveWeaponSlot(slotIdx)
 end
 
 UIController.OnTouchAttack = function(secondary: boolean)
