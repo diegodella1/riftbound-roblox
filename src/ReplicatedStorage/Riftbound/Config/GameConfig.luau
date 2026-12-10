@@ -109,6 +109,7 @@ GameConfig.PLAYER = {
 }
 
 GameConfig.ENDLESS = {
+	MaxNights = 99,
 	MaxSimultaneousEnemies = 38,
 	BossEveryNWaves = 10,
 	ExtractEveryNWaves = 5,
@@ -118,6 +119,11 @@ GameConfig.ENDLESS = {
 	SpeedScalePerWave = 0.008,
 	MaxSpeedScale = 1.45,
 	MilestoneCoinsPer5Waves = 120,
+}
+
+GameConfig.CORE_REFUGE = {
+	Radius = 18,
+	HealPerSecond = 8,
 }
 
 GameConfig.COLLISION_GROUPS = {

@@ -177,6 +177,11 @@ RequestAction.OnServerEvent:Connect(function(player: Player, action: any, payloa
 		local ok, msg = MatchService.SelectMode(player, payload.IsEndless == true)
 		sendToast(player, ok, msg)
 
+	elseif action == "QuickSurvive" then
+		if not allowAction(uid, "StartMatch", 1.0) then return end
+		local ok, msg = MatchService.QuickSurvive(player)
+		sendToast(player, ok, msg)
+
 	elseif action == "StartMatch" or action == "RetryMatch" then
 		if not allowAction(uid, "StartMatch", 1.0) then return end
 		local ok, msg = MatchService.StartMatch(player)

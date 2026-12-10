@@ -2,10 +2,12 @@
 -- Riftbound: Map Lifecycle & Lighting Service
 
 local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local MapsConfig = require(ReplicatedStorage.Riftbound.Config.MapsConfig)
+local GameConfig = require(ReplicatedStorage.Riftbound.Config.GameConfig)
 local MapBuilderService = require(script.Parent.MapBuilderService)
 local NavigationService = require(script.Parent.NavigationService)
 
@@ -61,7 +63,55 @@ function MapService.ApplyLighting(mapId: string?)
 	if atmo then
 		atmo.Color = def.Lighting.FogColor
 		atmo.Decay = def.Lighting.Ambient
+		atmo.Density = 0.28
 	end
+end
+
+function MapService.TweenAtmosphere(preset: any, duration: number?)
+	if not preset then return end
+	local dur = duration or 2.2
+	local info = TweenInfo.new(dur, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+	TweenService:Create(Lighting, info, {
+		ClockTime = preset.ClockTime,
+		Brightness = preset.Brightness,
+		Ambient = preset.Ambient,
+		OutdoorAmbient = preset.OutdoorAmbient,
+	}):Play()
+
+	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+	if not atmo then
+		atmo = Instance.new("Atmosphere")
+		atmo.Parent = Lighting
+	end
+	TweenService:Create(atmo, info, {
+		Color = preset.FogColor,
+		Decay = preset.FogDecay,
+		Density = preset.FogDensity or 0.34,
+	}):Play()
+end
+
+function MapService._BuildCoreRefugeRing(coreModel: Model?)
+	if not coreModel or not coreModel.PrimaryPart then return end
+	local corePos = coreModel.PrimaryPart.Position
+	local r = GameConfig.CORE_REFUGE.Radius
+	local ring = Instance.new("Part")
+	ring.Name = "CoreRefugeAura"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.25, r * 2, r * 2)
+	ring.CFrame = CFrame.new(corePos.X, 0.22, corePos.Z) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Color = Color3.fromRGB(95, 225, 175)
+	ring.Material = Enum.Material.Neon
+	ring.Transparency = 0.84
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CastShadow = false
+	ring.Parent = mapFolder
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(110, 235, 185)
+	light.Brightness = 1.6
+	light.Range = r + 6
+	light.Parent = coreModel.PrimaryPart
 end
 
 function MapService.UnloadMap()
@@ -84,6 +134,7 @@ function MapService.LoadMap(mapId: string): boolean
 	local blockedCells, hazards, coreModel = MapBuilderService.BuildMap(mapFolder, mapId)
 	currentHazards = hazards
 	currentCoreModel = coreModel
+	MapService._BuildCoreRefugeRing(coreModel)
 
 	NavigationService.InitGrid(
 		mapDef.Origin,

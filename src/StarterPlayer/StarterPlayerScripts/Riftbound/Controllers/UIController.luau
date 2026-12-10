@@ -370,7 +370,7 @@ function UIController._BuildLobby()
 	addGradient(header, Color3.fromRGB(36, 30, 58), Color3.fromRGB(20, 18, 32), 90)
 	header.Parent = lobbyRoot
 
-	local titleLbl = makeLabel(header, "RIFTBOUND", UDim2.new(0.45, 0, 0, 28), UDim2.new(0, 14, 0, 4), 22, COL_GOLD)
+	local titleLbl = makeLabel(header, "RIFTBOUND · 99 NOCHES", UDim2.new(0.55, 0, 0, 28), UDim2.new(0, 14, 0, 4), 22, COL_GOLD)
 	titleLbl.Font = Enum.Font.GothamBlack
 	titleLbl.TextScaled = true
 	clampText(titleLbl, 14, 24)
@@ -440,24 +440,37 @@ function UIController._RefreshLobbyContent()
 
 	local layout = Instance.new("UIListLayout")
 	layout.Padding = UDim.new(0, 10)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = lobbyContent
 
 	if activeLobbyTab == "Play" then
+		-- Zero-friction 1-Click Hero CTA (enters 99 Nights Survival immediately!)
+		local heroBtn = makeBtn(lobbyContent, "▶  SOBREVIVIR AHORA  (99 NOCHES)", UDim2.new(1, -8, 0, 46), UDim2.new(), Color3.fromRGB(38, 162, 92), function()
+			RequestAction:FireServer("QuickSurvive", {})
+		end, 18)
+		heroBtn.LayoutOrder = 1
+		local hStroke = heroBtn:FindFirstChildOfClass("UIStroke")
+		if hStroke then
+			hStroke.Color = COL_GOLD
+			hStroke.Thickness = 2
+		end
+
 		local ctrlBar = Instance.new("Frame")
+		ctrlBar.LayoutOrder = 2
 		ctrlBar.Size = UDim2.new(1, -8, 0, 96)
 		styleFrame(ctrlBar, COL_PANEL, 10, COL_BORDER)
 		ctrlBar.Parent = lobbyContent
 
 		local isEnd = matchState.IsEndless == true
-		makeBtn(ctrlBar, if isEnd then "MODO: INFINITO" else "MODO: CAMPANA", UDim2.new(0.46, 0, 0, 36), UDim2.new(0.02, 0, 0, 8), if isEnd then Color3.fromRGB(110, 55, 165) else COL_CARD, function()
+		makeBtn(ctrlBar, if isEnd then "MODO: 99 NOCHES" else "MODO: CAMPANA", UDim2.new(0.46, 0, 0, 36), UDim2.new(0.02, 0, 0, 8), if isEnd then Color3.fromRGB(110, 55, 165) else COL_CARD, function()
 			RequestAction:FireServer("SelectMode", { IsEndless = not isEnd })
 		end, 14)
 
-		local startBtn = makeBtn(ctrlBar, "▶  INICIAR PARTIDA", UDim2.new(0.48, 0, 0, 36), UDim2.new(0.50, 0, 0, 8), Color3.fromRGB(46, 165, 96), function()
+		local startBtn = makeBtn(ctrlBar, if isEnd then "▶  INICIAR 99 NOCHES" else "▶  INICIAR CAMPANA", UDim2.new(0.48, 0, 0, 36), UDim2.new(0.50, 0, 0, 8), Color3.fromRGB(46, 140, 165), function()
 			RequestAction:FireServer("StartMatch", {})
-		end, 15)
+		end, 14)
 		local sStroke = startBtn:FindFirstChildOfClass("UIStroke")
-		if sStroke then sStroke.Color = Color3.fromRGB(110, 235, 160) end
+		if sStroke then sStroke.Color = COL_CYAN end
 
 		local diffs = { "Normal", "Hard", "Nightmare" }
 		for i, dId in ipairs(diffs) do
@@ -471,6 +484,7 @@ function UIController._RefreshLobbyContent()
 
 		-- Current Loadout Clarity Strip
 		local loadBar = Instance.new("Frame")
+		loadBar.LayoutOrder = 3
 		loadBar.Size = UDim2.new(1, -8, 0, 48)
 		styleFrame(loadBar, COL_PANEL, 10, COL_CYAN, 1.2)
 		loadBar.Parent = lobbyContent
@@ -494,6 +508,7 @@ function UIController._RefreshLobbyContent()
 
 		-- Daily Reward + Invite Friends
 		local hookBar = Instance.new("Frame")
+		hookBar.LayoutOrder = 4
 		hookBar.Size = UDim2.new(1, -8, 0, 44)
 		styleFrame(hookBar, COL_PANEL, 10, COL_GOLD, 1.4)
 		hookBar.Parent = lobbyContent
@@ -513,6 +528,7 @@ function UIController._RefreshLobbyContent()
 		local curMutId = matchState.MutatorId or "None"
 		local curMut = MutatorsConfig.Items[curMutId] or MutatorsConfig.Items.None
 		local mutBar = Instance.new("Frame")
+		mutBar.LayoutOrder = 5
 		mutBar.Size = UDim2.new(1, -8, 0, 52)
 		styleFrame(mutBar, COL_PANEL, 10, curMut.AccentColor, 1.3)
 		mutBar.Parent = lobbyContent
@@ -525,14 +541,16 @@ function UIController._RefreshLobbyContent()
 			RequestAction:FireServer("SelectMutator", { MutatorId = MutatorsConfig.Order[nextIdx] })
 		end, 13)
 
-		makeLabel(lobbyContent, "SELECCIONAR MAPA DE CAMPANA (5 NIVELES)", UDim2.new(1, -8, 0, 20), UDim2.new(), 12, COL_MUTED)
-		for _, mapId in ipairs(MapsConfig.Order) do
+		local mapHdr = makeLabel(lobbyContent, "SELECCIONAR MAPA DE CAMPANA (5 NIVELES)", UDim2.new(1, -8, 0, 20), UDim2.new(), 12, COL_MUTED)
+		mapHdr.LayoutOrder = 6
+		for mapIdx, mapId in ipairs(MapsConfig.Order) do
 			local mDef = MapsConfig.Items[mapId]
 			local prog = profile.CampaignProgress[mapId]
 			local unlocked = (mDef.UnlockRequires == nil) or (profile.CampaignProgress[mDef.UnlockRequires] and profile.CampaignProgress[mDef.UnlockRequires].Completed)
 			local isSel = matchState.MapId == mapId
 
 			local card = Instance.new("Frame")
+			card.LayoutOrder = 6 + mapIdx
 			card.Size = UDim2.new(1, -8, 0, 106)
 			styleFrame(card, if isSel then Color3.fromRGB(46, 42, 74) else COL_CARD, 10, if isSel then COL_GOLD else COL_BORDER, if isSel then 2 else 1.2)
 			card.Parent = lobbyContent
@@ -904,7 +922,9 @@ function UIController.ShowResults(data: any)
 	makeLabel(resultsRoot, if vic then "VICTORIA!" else "DERROTA", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 12), 28, if vic then COL_GOLD else COL_CRIMSON, Enum.TextXAlignment.Center)
 	makeLabel(resultsRoot, data.Reason or "", UDim2.new(1, -24, 0, 22), UDim2.new(0, 12, 0, 52), 13, COL_MUTED, Enum.TextXAlignment.Center)
 
-	local starText = if vic and not data.IsEndless then (string.rep("★", data.Stars or 0) .. string.rep("☆", 3 - (data.Stars or 0))) else ("Oleada " .. tostring(data.WaveReached or 0))
+	local starText = if vic and not data.IsEndless
+		then (string.rep("★", data.Stars or 0) .. string.rep("☆", 3 - (data.Stars or 0)) .. "  ·  " .. tostring(data.NightsSurvived or data.WaveReached or 0) .. " Noches")
+		else ("Noches Sobrevividas: " .. tostring(data.NightsSurvived or 0) .. " (Noche " .. tostring(data.WaveReached or 0) .. ")")
 	makeLabel(resultsRoot, starText .. "  ·  +" .. tostring(data.CoinsEarned or 0) .. " Monedas", UDim2.new(1, -24, 0, 26), UDim2.new(0, 12, 0, 80), 16, COL_GOLD, Enum.TextXAlignment.Center)
 	makeLabel(resultsRoot, string.format("Dano: %d  ·  Bajas: %d  ·  Trampas: %d", data.Damage or 0, data.Kills or 0, data.TrapKills or 0), UDim2.new(1, -24, 0, 22), UDim2.new(0, 12, 0, 110), 13, COL_TEXT, Enum.TextXAlignment.Center)
 
@@ -962,8 +982,8 @@ function UIController._BuildExtractModal()
 	cap.MaxSize = Vector2.new(420, 190)
 	cap.Parent = extractRoot
 
-	makeLabel(extractRoot, "HITO INFINITO ALCANZADO!", UDim2.new(1, 0, 0, 30), UDim2.new(0, 0, 0, 12), 18, COL_GOLD, Enum.TextXAlignment.Center)
-	makeLabel(extractRoot, "Monedas permanentes aseguradas. Quieres retirarte con el botin o continuar?", UDim2.new(1, -28, 0, 46), UDim2.new(0, 14, 0, 48), 13, COL_TEXT, Enum.TextXAlignment.Center)
+	makeLabel(extractRoot, "HITO DE 99 NOCHES ALCANZADO!", UDim2.new(1, 0, 0, 30), UDim2.new(0, 0, 0, 12), 18, COL_GOLD, Enum.TextXAlignment.Center)
+	makeLabel(extractRoot, "Monedas permanentes aseguradas. Quieres retirarte con el botin o enfrentar la siguiente noche?", UDim2.new(1, -28, 0, 46), UDim2.new(0, 14, 0, 48), 13, COL_TEXT, Enum.TextXAlignment.Center)
 	makeBtn(extractRoot, "CONTINUAR", UDim2.new(0.44, 0, 0, 40), UDim2.new(0.04, 0, 1, -54), Color3.fromRGB(46, 155, 92), function()
 		RequestAction:FireServer("VoteExtract", { Extract = false })
 		extractRoot.Visible = false
@@ -1106,26 +1126,44 @@ function UIController.UpdateMatchState(st: any)
 		return
 	end
 
+	local nEv = st.ActiveNightEvent
 	if st.State == GameConfig.STATES.WaveActive and st.Wave > lastAnnouncedWave then
 		lastAnnouncedWave = st.Wave
-		UIController.ShowWaveBanner("OLEADA " .. tostring(st.Wave) .. " — ¡PROTEGE EL NUCLEO!", COL_GOLD)
+		if nEv then
+			UIController.ShowWaveBanner("NOCHE " .. tostring(st.Wave) .. " — " .. string.upper(nEv.Name) .. "!", nEv.AccentColor or COL_CRIMSON)
+		else
+			UIController.ShowWaveBanner("NOCHE " .. tostring(st.Wave) .. " — ¡SOBREVIVE HASTA EL AMANECER!", COL_GOLD)
+		end
 	end
 
+	local survived = st.NightsSurvived or 0
 	hudWaveLbl.Text = if st.IsEndless
-		then ("INF · OL " .. tostring(st.Wave))
-		else string.format("OLEADA %d/%d", math.max(1, st.Wave), st.TotalWaves)
-	hudEnemiesLbl.Text = "Enem: " .. tostring(st.EnemiesRemaining or 0)
+		then string.format("NOCHE %d/%d", math.max(1, st.Wave), st.TotalWaves or 99)
+		else string.format("NOCHE %d/%d", math.max(1, st.Wave), st.TotalWaves or 6)
+	hudEnemiesLbl.Text = string.format("Enem: %d · Sobr: %d", st.EnemiesRemaining or 0, survived)
 
 	local isPrep = (st.State == GameConfig.STATES.Preparation or st.State == GameConfig.STATES.Intermission)
-	hudTimerLbl.Text = if isPrep then ("PREP: " .. tostring(st.TimeRemaining) .. "s") else "COMBATE"
+	if isPrep then
+		hudTimerLbl.Text = "AMANECER: " .. tostring(st.TimeRemaining) .. "s"
+		hudTimerLbl.TextColor3 = COL_GOLD
+	elseif nEv then
+		hudTimerLbl.Text = nEv.ShortName
+		hudTimerLbl.TextColor3 = nEv.AccentColor or COL_CRIMSON
+	else
+		hudTimerLbl.Text = "NOCHE ACTIVA"
+		hudTimerLbl.TextColor3 = COL_CYAN
+	end
 	hudReadyBtn.Visible = isPrep
 
 	if st.State == GameConfig.STATES.Preparation then
-		hudObjectiveLbl.Text = "PREPARA DEFENSAS: [1-5] Colocar Trampas  |  [G] Adelantar Oleada"
+		hudObjectiveLbl.Text = "AMANECER: Prepara trampas [1-5] · Acercate al Nucleo para curarte · [G] Iniciar Noche"
 		hudObjectiveLbl.TextColor3 = COL_CYAN
 	elseif st.State == GameConfig.STATES.Intermission then
-		hudObjectiveLbl.Text = "INTERMISION: Mejora trampas [F] o coloca nuevas defensas"
+		hudObjectiveLbl.Text = "SOBREVIVISTE! Mejora trampas [F] o curarte en el Nucleo Refugio antes de la noche"
 		hudObjectiveLbl.TextColor3 = COL_GOLD
+	elseif nEv then
+		hudObjectiveLbl.Text = "EVENTO: " .. tostring(nEv.Name) .. " — " .. tostring(nEv.Description)
+		hudObjectiveLbl.TextColor3 = nEv.AccentColor or COL_CRIMSON
 	else
 		local nextStr = ""
 		if type(st.NextWavePreview) == "table" and #st.NextWavePreview > 0 then
@@ -1133,9 +1171,9 @@ function UIController.UpdateMatchState(st: any)
 			for _, item in ipairs(st.NextWavePreview) do
 				table.insert(parts, tostring(item.Count) .. "x " .. tostring(item.Type))
 			end
-			nextStr = "Oleada: " .. table.concat(parts, " · ")
+			nextStr = "Horda Nocturna: " .. table.concat(parts, " · ")
 		else
-			nextStr = "COMBATE ACTIVO — Protege el Nucleo de la Grieta!"
+			nextStr = "NOCHE ACTIVA — Protege el Nucleo Refugio!"
 		end
 		hudObjectiveLbl.Text = nextStr
 		hudObjectiveLbl.TextColor3 = COL_MUTED
@@ -1143,7 +1181,7 @@ function UIController.UpdateMatchState(st: any)
 
 	local ratio = math.clamp((st.CoreHp or 0) / math.max(1, st.MaxCoreHp or 20), 0, 1)
 	hudCoreFill.Size = UDim2.fromScale(ratio, 1)
-	hudCoreLbl.Text = string.format("NUCLEO: %d / %d", st.CoreHp or 0, st.MaxCoreHp or 20)
+	hudCoreLbl.Text = string.format("NUCLEO REFUGIO: %d / %d", st.CoreHp or 0, st.MaxCoreHp or 20)
 
 	hudTeamContainer:ClearAllChildren()
 	local yOff = 0
@@ -1152,7 +1190,11 @@ function UIController.UpdateMatchState(st: any)
 			hudGoldLbl.Text = "ORO: " .. tostring(member.Gold or 0)
 			local hpR = math.clamp((member.Hp or 0) / math.max(1, member.MaxHp or 120), 0, 1)
 			hudHpFill.Size = UDim2.fromScale(hpR, 1)
-			hudHpLbl.Text = if member.IsDowned then "DERRIBADO! Esperando..." else string.format("VIDA: %d/%d", member.Hp or 0, member.MaxHp or 120)
+			hudHpFill.BackgroundColor3 = if member.InCoreRefuge then Color3.fromRGB(78, 228, 175) else COL_GREEN
+			hudHpLbl.Text = if member.IsDowned
+				then "DERRIBADO! Esperando..."
+				elseif member.InCoreRefuge then string.format("VIDA: %d/%d · REFUGIO +HP", member.Hp or 0, member.MaxHp or 120)
+				else string.format("VIDA: %d/%d", member.Hp or 0, member.MaxHp or 120)
 		end
 		local row = makeLabel(hudTeamContainer, string.format("%s: %d HP%s", member.Name, member.Hp or 0, if member.IsDowned then " [CAIDO]" else ""), UDim2.new(1, 0, 0, 14), UDim2.new(0, 0, 0, yOff), 11, if member.IsDowned then COL_CRIMSON else COL_MUTED)
 		row.Parent = hudTeamContainer

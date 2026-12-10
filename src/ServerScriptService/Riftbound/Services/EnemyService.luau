@@ -55,6 +55,7 @@ local nextId = 0
 
 -- External hooks injected by MatchService / TrapService / CombatService to avoid circular requires
 EnemyService.OnCoreReached = nil :: ((coreDamage: number, enemyName: string) -> ())?
+EnemyService.OnEnemySpawned = nil :: ((enemy: EnemyInstance) -> ())?
 EnemyService.OnEnemyKilled = nil :: ((enemy: EnemyInstance, killerUserId: number?, sourceType: string) -> ())?
 EnemyService.OnEnemyDamaged = nil :: ((enemy: EnemyInstance, amount: number, sourceUserId: number?, sourceType: string) -> ())?
 EnemyService.OnDamagePlayer = nil :: ((player: Player, amount: number, sourcePos: Vector3) -> ())?
@@ -317,6 +318,9 @@ function EnemyService.SpawnEnemy(typeId: string, spawnPos: Vector3, hpMult: numb
 	enemies[id] = inst
 	table.insert(enemyList, inst)
 
+	if EnemyService.OnEnemySpawned then
+		EnemyService.OnEnemySpawned(inst)
+	end
 	if CombatFX then
 		CombatFX:FireAllClients("EnemySpawn", { Position = actualSpawn, Color = def.EyeColor, IsBoss = def.IsBoss })
 	end

@@ -105,7 +105,16 @@ function WaveService.GetWavePreview(mapId: string, waveNum: number, isEndless: b
 	return out
 end
 
-function WaveService.StartWave(mapId: string, waveNum: number, difficulty: string, isEndless: boolean, mutatorHpMult: number?, mutatorSpdMult: number?)
+function WaveService.StartWave(
+	mapId: string,
+	waveNum: number,
+	difficulty: string,
+	isEndless: boolean,
+	mutatorHpMult: number?,
+	mutatorSpdMult: number?,
+	extraDmgMult: number?,
+	extraWardenElites: number?
+)
 	local mapDef = MapsConfig.Items[mapId]
 	if not mapDef then
 		return
@@ -118,7 +127,7 @@ function WaveService.StartWave(mapId: string, waveNum: number, difficulty: strin
 	local pScale = GameConfig.PLAYER_SCALING[pCount] or GameConfig.PLAYER_SCALING[1]
 
 	local hpMult = diffCfg.HpMult * pScale.HpMult * (mutatorHpMult or 1.0)
-	local dmgMult = diffCfg.DamageMult
+	local dmgMult = diffCfg.DamageMult * (extraDmgMult or 1.0)
 	local spdMult = diffCfg.SpeedMult * (mutatorSpdMult or 1.0)
 	local countMult = diffCfg.CountMult * pScale.CountMult
 
@@ -142,6 +151,15 @@ function WaveService.StartWave(mapId: string, waveNum: number, difficulty: strin
 				IsElite = elite,
 			})
 		end
+	end
+
+	local extraWardens = extraWardenElites or 0
+	for w = 1, extraWardens do
+		table.insert(pendingQueue, {
+			Type = "Brute",
+			SpawnIndex = ((w - 1) % math.max(1, #mapDef.Spawns)) + 1,
+			IsElite = true,
+		})
 	end
 
 	local spawnPositions = NavigationService.GetSpawnWorldPositions()

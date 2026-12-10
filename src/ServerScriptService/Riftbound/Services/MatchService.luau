@@ -1,6 +1,7 @@
 --!strict
 -- Riftbound: Match State Machine, Party Selection, Endless Extraction Vote & Results
 
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -8,6 +9,7 @@ local GameConfig = require(ReplicatedStorage.Riftbound.Config.GameConfig)
 local MapsConfig = require(ReplicatedStorage.Riftbound.Config.MapsConfig)
 local WeaponsConfig = require(ReplicatedStorage.Riftbound.Config.WeaponsConfig)
 local MutatorsConfig = require(ReplicatedStorage.Riftbound.Config.MutatorsConfig)
+local NightEventsConfig = require(ReplicatedStorage.Riftbound.Config.NightEventsConfig)
 
 local PlayerDataService = require(script.Parent.PlayerDataService)
 local ProgressionService = require(script.Parent.ProgressionService)
@@ -28,12 +30,16 @@ local CombatFX: RemoteEvent
 local matchState = GameConfig.STATES.Lobby
 local selectedMapId = "TheGate"
 local selectedDifficulty = "Normal"
-local selectedEndless = false
+local selectedEndless = true
 local selectedMutatorId = "None"
 
 local matchId = ""
 local currentWave = 0
 local totalWaves = 6
+local nightsSurvived = 0
+local timePhase = "Day" -- "Day" | "Night"
+local activeNightEvent: NightEventsConfig.NightEventDef? = nil
+local lastNightEventId: string? = nil
 local coreHp = 20
 local maxCoreHp = 20
 local phaseEndsAt = 0
@@ -110,12 +116,26 @@ function MatchService.Init()
 
 	TrapService.GetCooldownMultiplier = function(): number
 		local mut = MutatorsConfig.Items[selectedMutatorId]
-		return if mut and mut.TrapCooldownMult then mut.TrapCooldownMult else 1.0
+		local mult = if mut and mut.TrapCooldownMult then mut.TrapCooldownMult else 1.0
+		if activeNightEvent and activeNightEvent.TrapCooldownMult then
+			mult *= activeNightEvent.TrapCooldownMult
+		end
+		return mult
 	end
 
 	EnemyService.GetGoldMultiplier = function(): number
 		local mut = MutatorsConfig.Items[selectedMutatorId]
-		return if mut and mut.GoldMult then mut.GoldMult else 1.0
+		local mult = if mut and mut.GoldMult then mut.GoldMult else 1.0
+		if activeNightEvent and activeNightEvent.GoldMult then
+			mult *= activeNightEvent.GoldMult
+		end
+		return mult
+	end
+
+	EnemyService.OnEnemySpawned = function(enemy: any)
+		if activeNightEvent and activeNightEvent.ApplyWetOnSpawn and enemy and enemy.Id then
+			StatusEffectService.ApplyStatus(enemy.Id, "Wet", 30, 1, nil)
+		end
 	end
 
 	EnemyService.GetVolatileConfig = function(): (number, number)
@@ -143,12 +163,14 @@ function MatchService.Init()
 			or matchState == GameConfig.STATES.Intermission
 	end
 
-	-- Gentle real-time Rift Core crystal levitation & rotation
+	-- Gentle real-time Rift Core crystal levitation, rotation & Core Refuge healing aura
 	task.spawn(function()
 		local angle = 0
+		local refugeAccum = 0
 		while true do
 			local dt = task.wait(1 / 20)
 			angle += dt * 1.1
+			refugeAccum += dt
 			local coreModel = MapService.GetCoreModel()
 			if coreModel and coreModel.PrimaryPart then
 				local p = coreModel.PrimaryPart
@@ -159,6 +181,43 @@ function MatchService.Init()
 				end
 				local bob = math.sin(angle * 2.0) * 0.55
 				p.CFrame = CFrame.new((basePos :: Vector3) + Vector3.new(0, bob, 0)) * CFrame.Angles(0, angle, 0)
+
+				-- Core Refuge Healing Aura (0.5s tick — campfire-style sanctuary around the Rift Core!)
+				if refugeAccum >= 0.5 then
+					local tickDt = refugeAccum
+					refugeAccum = 0
+					local inMatch = matchState == GameConfig.STATES.Preparation
+						or matchState == GameConfig.STATES.WaveActive
+						or matchState == GameConfig.STATES.Intermission
+					local coreCenter = basePos :: Vector3
+					for _, pl in ipairs(Players:GetPlayers()) do
+						local char = pl.Character
+						local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+						local hum = char and char:FindFirstChildOfClass("Humanoid")
+						local nearCore = false
+						if inMatch and hrp and hum and hum.Health > 0 and not pl:GetAttribute("IsDowned") then
+							local flatDist = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(coreCenter.X, 0, coreCenter.Z)).Magnitude
+							if flatDist <= GameConfig.CORE_REFUGE.Radius then
+								nearCore = true
+								if hum.Health < hum.MaxHealth then
+									hum.Health = math.min(hum.MaxHealth, hum.Health + GameConfig.CORE_REFUGE.HealPerSecond * tickDt)
+								end
+							end
+						end
+						if pl:GetAttribute("InCoreRefuge") ~= nearCore then
+							pl:SetAttribute("InCoreRefuge", nearCore)
+						end
+					end
+				end
+			else
+				if refugeAccum >= 0.5 then
+					refugeAccum = 0
+					for _, pl in ipairs(Players:GetPlayers()) do
+						if pl:GetAttribute("InCoreRefuge") then
+							pl:SetAttribute("InCoreRefuge", false)
+						end
+					end
+				end
 			end
 		end
 	end)
@@ -345,6 +404,7 @@ function MatchService.GetSnapshot(): { [string]: any }
 			MaxHp = if hum then math.floor(hum.MaxHealth) else GameConfig.PLAYER.MaxHealth,
 			IsDowned = p:GetAttribute("IsDowned") == true,
 			IsSpectating = p:GetAttribute("IsSpectating") == true,
+			InCoreRefuge = p:GetAttribute("InCoreRefuge") == true,
 			Gold = EconomyService.GetGold(p.UserId),
 		})
 	end
@@ -354,6 +414,14 @@ function MatchService.GetSnapshot(): { [string]: any }
 		then WaveService.GetWavePreview(selectedMapId, math.max(1, nextWaveNum), selectedEndless)
 		else {}
 
+	local eventPayload = if activeNightEvent then {
+		Id = activeNightEvent.Id,
+		Name = activeNightEvent.Name,
+		ShortName = activeNightEvent.ShortName,
+		Description = activeNightEvent.Description,
+		AccentColor = activeNightEvent.AccentColor,
+	} else nil
+
 	return {
 		State = matchState,
 		MapId = selectedMapId,
@@ -362,7 +430,10 @@ function MatchService.GetSnapshot(): { [string]: any }
 		MutatorId = selectedMutatorId,
 		HostUserId = getHostUserId(),
 		Wave = currentWave,
-		TotalWaves = if selectedEndless then 0 else totalWaves,
+		TotalWaves = if selectedEndless then GameConfig.ENDLESS.MaxNights else totalWaves,
+		NightsSurvived = nightsSurvived,
+		TimePhase = timePhase,
+		ActiveNightEvent = eventPayload,
 		CoreHp = coreHp,
 		MaxCoreHp = maxCoreHp,
 		EnemiesRemaining = EnemyService.GetAliveCount() + WaveService.GetPendingCount(),
@@ -435,22 +506,17 @@ function MatchService.SelectMode(player: Player, isEndless: boolean): (boolean, 
 	if player.UserId ~= getHostUserId() then
 		return false, "Solo el anfitrion puede cambiar el modo"
 	end
-	if isEndless then
-		-- All party members must have unlocked Endless!
-		local missing: { string } = {}
-		for _, p in ipairs(Players:GetPlayers()) do
-			local prof = PlayerDataService.GetProfile(p.UserId)
-			if not prof or not prof.EndlessUnlocked then
-				table.insert(missing, p.Name)
-			end
-		end
-		if #missing > 0 then
-			return false, "Modo Infinito bloqueado. Faltan completar campana: " .. table.concat(missing, ", ")
-		end
-	end
 	selectedEndless = isEndless
 	MatchService.BroadcastState()
-	return true, if isEndless then "Modo Infinito activado" else "Modo Campana activado"
+	return true, if isEndless then "Modo 99 Noches activado" else "Modo Campana activado"
+end
+
+function MatchService.QuickSurvive(requester: Player): (boolean, string)
+	if matchState ~= GameConfig.STATES.Lobby and matchState ~= GameConfig.STATES.Results then
+		return false, "Partida ya en curso"
+	end
+	selectedEndless = true
+	return MatchService.StartMatch(requester)
 end
 
 function MatchService.ToggleReady(player: Player)
@@ -514,15 +580,9 @@ local function teleportPlayersToLobby()
 	end
 end
 
-function MatchService.StartMatch(requester: Player): (boolean, string)
+function MatchService.StartMatch(_requester: Player): (boolean, string)
 	if matchState ~= GameConfig.STATES.Lobby and matchState ~= GameConfig.STATES.Results then
 		return false, "Partida ya en curso"
-	end
-	if selectedEndless then
-		local ok, msg = MatchService.SelectMode(requester, true)
-		if not ok then
-			return false, msg
-		end
 	end
 
 	loopToken += 1
@@ -546,6 +606,10 @@ function MatchService.StartMatch(requester: Player): (boolean, string)
 	local diffCfg = GameConfig.DIFFICULTIES[selectedDifficulty] or GameConfig.DIFFICULTIES.Normal
 	matchId = string.format("%s_%d_%d", mapDef.Id, os.time(), math.random(1000, 9999))
 	currentWave = 0
+	nightsSurvived = 0
+	timePhase = "Day"
+	activeNightEvent = nil
+	lastNightEventId = nil
 	totalWaves = mapDef.WaveCount
 	maxCoreHp = diffCfg.CoreHp
 	coreHp = maxCoreHp
@@ -567,9 +631,12 @@ function MatchService.StartMatch(requester: Player): (boolean, string)
 end
 
 function MatchService._RunMatchLoop(myToken: number)
-	-- 1. Initial Preparation
+	-- 1. Initial Preparation (Warm Golden Dawn)
 	matchState = GameConfig.STATES.Preparation
+	timePhase = "Day"
+	activeNightEvent = nil
 	readyPlayers = {}
+	MapService.TweenAtmosphere(NightEventsConfig.DAY_PRESET, 1.8)
 	phaseEndsAt = os.clock() + GameConfig.TIMINGS.InitialPrepSeconds
 	MatchService.BroadcastState()
 
@@ -579,14 +646,69 @@ function MatchService._RunMatchLoop(myToken: number)
 	end
 	if myToken ~= loopToken then return end
 
-	-- 2. Wave Loop
+	-- 2. Night Survival Loop
 	while myToken == loopToken do
 		currentWave += 1
 		readyPlayers = {}
 		matchState = GameConfig.STATES.WaveActive
+		timePhase = "Night"
+
+		-- Pick dynamic Night Event (Night 2+ rolls one of 5 events; Night 1 is pure Midnight)
+		local nEvent = NightEventsConfig.PickForNight(currentWave, lastNightEventId)
+		activeNightEvent = nEvent
+		if nEvent then
+			lastNightEventId = nEvent.Id
+			MapService.TweenAtmosphere(nEvent.Lighting, 2.2)
+		else
+			MapService.TweenAtmosphere(NightEventsConfig.NIGHT_PRESET, 2.2)
+		end
+
 		local mut = MutatorsConfig.Items[selectedMutatorId] or MutatorsConfig.Items.None
-		WaveService.StartWave(selectedMapId, currentWave, selectedDifficulty, selectedEndless, mut.EnemyHpMult, mut.EnemySpeedMult)
+		local hpMult = (mut.EnemyHpMult or 1.0) * (if nEvent and nEvent.EnemyHpMult then nEvent.EnemyHpMult else 1.0)
+		local spdMult = (mut.EnemySpeedMult or 1.0) * (if nEvent and nEvent.EnemySpeedMult then nEvent.EnemySpeedMult else 1.0)
+		local dmgMult = if nEvent and nEvent.EnemyDamageMult then nEvent.EnemyDamageMult else 1.0
+		local extraWardens = if nEvent and nEvent.ExtraWardenElites then nEvent.ExtraWardenElites else 0
+
+		WaveService.StartWave(selectedMapId, currentWave, selectedDifficulty, selectedEndless, hpMult, spdMult, dmgMult, extraWardens)
 		MatchService.BroadcastState()
+
+		-- Night Event special world hooks: Rift Rain bonus chests & Lightning Storm flashes
+		if nEvent and nEvent.BonusSupplyChests and nEvent.BonusSupplyChests > 0 then
+			local chestCount = nEvent.BonusSupplyChests
+			local nightWave = currentWave
+			task.spawn(function()
+				for c = 1, chestCount do
+					task.wait(if c == 1 then 4 else 9)
+					if myToken ~= loopToken or matchState ~= GameConfig.STATES.WaveActive or currentWave ~= nightWave then
+						break
+					end
+					local mapDef = MapsConfig.Items[selectedMapId]
+					local origin = if mapDef then mapDef.PlayerSpawn else Vector3.new(0, 2, 0)
+					local offset = Vector3.new(math.random(-14, 14), 0, math.random(-18, -6))
+					MatchService._SpawnSupplyChest(origin + offset)
+				end
+			end)
+		end
+
+		if nEvent and nEvent.Id == "LightningStorm" then
+			local nightWave = currentWave
+			task.spawn(function()
+				while myToken == loopToken and matchState == GameConfig.STATES.WaveActive and currentWave == nightWave do
+					task.wait(math.random(5, 9))
+					if myToken ~= loopToken or matchState ~= GameConfig.STATES.WaveActive or currentWave ~= nightWave then
+						break
+					end
+					local prevB = Lighting.Brightness
+					Lighting.Brightness = 3.8
+					task.wait(0.09)
+					Lighting.Brightness = prevB
+					task.wait(0.07)
+					Lighting.Brightness = 3.2
+					task.wait(0.08)
+					Lighting.Brightness = prevB
+				end
+			end)
+		end
 
 		-- Wait until all pending enemies spawned and all alive enemies are cleared
 		while myToken == loopToken and matchState == GameConfig.STATES.WaveActive do
@@ -600,11 +722,12 @@ function MatchService._RunMatchLoop(myToken: number)
 			return
 		end
 
-		-- Wave cleared!
+		-- Night survived!
+		nightsSurvived = currentWave
 		EconomyService.AwardWaveClearBonus(currentWave)
 		CombatService.RespawnSpectators(MapService.GetPlayerMatchSpawn)
 
-		-- Endless milestone & extraction vote every 5 waves
+		-- 99 Nights / Endless milestone & extraction vote every 5 nights
 		if selectedEndless then
 			for _, p in ipairs(Players:GetPlayers()) do
 				ProgressionService.RecordEndlessWave(p.UserId, selectedMapId, selectedDifficulty, maxGroupSizeInMatch, currentWave)
@@ -612,6 +735,11 @@ function MatchService._RunMatchLoop(myToken: number)
 				AchievementService.SetProgress(p.UserId, "endless_40", currentWave)
 				AchievementService.SetProgress(p.UserId, "endless_60", currentWave)
 				AchievementService.SetProgress(p.UserId, "endless_100", currentWave)
+			end
+
+			if currentWave >= GameConfig.ENDLESS.MaxNights then
+				MatchService._EndMatch(true, "¡SOBREVIVISTE LAS 99 NOCHES!")
+				return
 			end
 
 			if currentWave % GameConfig.ENDLESS.ExtractEveryNWaves == 0 then
@@ -625,6 +753,9 @@ function MatchService._RunMatchLoop(myToken: number)
 
 				-- Extraction vote (majority required to extract; tie/timeout = continue)
 				matchState = GameConfig.STATES.ExtractVote
+				timePhase = "Day"
+				activeNightEvent = nil
+				MapService.TweenAtmosphere(NightEventsConfig.DAY_PRESET, 1.8)
 				extractVotes = {}
 				phaseEndsAt = os.clock() + GameConfig.TIMINGS.ExtractVoteSeconds
 				MatchService.BroadcastState()
@@ -653,20 +784,23 @@ function MatchService._RunMatchLoop(myToken: number)
 				end
 				-- Strict majority (> 50%) required; a single player in coop or tie continues!
 				if totalVoters > 0 and yesVotes > (totalVoters / 2) then
-					MatchService._EndMatch(true, "Retirada estrategica en Oleada " .. tostring(currentWave))
+					MatchService._EndMatch(true, "Retirada estrategica tras sobrevivir " .. tostring(currentWave) .. " Noches")
 					return
 				end
 			end
 		else
 			-- Campaign victory check
 			if currentWave >= totalWaves then
-				MatchService._EndMatch(true, "Grieta sellada con exito!")
+				MatchService._EndMatch(true, "Sobreviviste todas las noches y sellaste la Grieta!")
 				return
 			end
 		end
 
-		-- Intermission before next wave
+		-- Dawn Intermission before next night
 		matchState = GameConfig.STATES.Intermission
+		timePhase = "Day"
+		activeNightEvent = nil
+		MapService.TweenAtmosphere(NightEventsConfig.DAY_PRESET, 2.0)
 		readyPlayers = {}
 		phaseEndsAt = os.clock() + GameConfig.TIMINGS.IntermissionSeconds
 		MatchService.BroadcastState()
@@ -764,6 +898,7 @@ function MatchService._EndMatch(victory: boolean, reason: string)
 			MutatorId = selectedMutatorId,
 			IsEndless = selectedEndless,
 			WaveReached = currentWave,
+			NightsSurvived = nightsSurvived,
 			Stars = stars,
 			CoinsEarned = coinsEarned,
 			EndlessUnlocked = endlessNowUnlocked,
@@ -793,6 +928,8 @@ function MatchService.ReturnToLobby()
 	workspace.Gravity = 196.2
 
 	readyPlayers = {}
+	timePhase = "Day"
+	activeNightEvent = nil
 	matchState = GameConfig.STATES.Lobby
 	teleportPlayersToLobby()
 	MatchService.BroadcastState()
